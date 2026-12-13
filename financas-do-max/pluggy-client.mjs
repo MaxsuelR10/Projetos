@@ -86,7 +86,7 @@ export function createPluggyClient({clientId, clientSecret, fetcher = fetch}) {
     if (data?.id !== id) throw failure(502);
     return data;
   }
-  async function snapshot(id, deadline) {
+  async function snapshot(id, deadline, startDate) {
     const connection = await item(id, deadline);
     if (connection.status !== 'UPDATED') return {connection};
     const accounts = await list('/accounts', {itemId: id}, deadline);
@@ -103,7 +103,10 @@ export function createPluggyClient({clientId, clientSecret, fetcher = fetch}) {
     for (const account of accounts) {
       if (account.itemId !== id || typeof account.id !== 'string') throw failure(502);
       if (account.type !== 'BANK' && account.subtype !== 'CREDIT_CARD') continue;
-      const rows = await list('/v2/transactions', {accountId: account.id}, deadline, true);
+      // Card transactions may predate the cutoff and be linked to future bills.
+      const query = account.type === 'BANK' && startDate
+        ? {accountId:account.id,dateFrom:startDate} : {accountId:account.id};
+      const rows = await list('/v2/transactions',query,deadline,true);
       if (rows.some(row => row.accountId !== account.id)) throw failure(502);
       transactions.push(...rows);
       if (account.subtype === 'CREDIT_CARD') {
