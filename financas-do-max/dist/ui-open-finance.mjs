@@ -1,0 +1,80 @@
+export function createOpenFinanceUI({request, getState, render, escape, money, synchronize, confirmReview}) {
+  let status, checking, busy = false, connections = [], message = '';
+  const date = value => value ? new Date(value).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}) : '—';
+  const statuses = {
+    UPDATED:'Atualizada', LOGIN_ERROR:'Falha na conexão', OUTDATED:'Aguardando atualização',
+    UPDATING:'Atualizando', USER_AUTHORIZATION_EXPIRED:'Consentimento expirado', ITEM_UNAVAILABLE:'Conexão indisponível',
+    SUCCESS:'Atualizada',
+  };
+  async function call(path, method = 'GET') {
+    const response = await request('/api/open-finance/'+path,{
+      method, ...(method==='POST' ? {headers:{'Content-Type':'application/json'},body:'{}'} : {}),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Não foi possível consultar o Open Finance.');
+    return result;
+  }
+  function load() {
+    if (status || checking) return;
+    checking = call('status').then(result=>{status=result;render();},()=>{}).finally(()=>{checking=null;});
+  }
+  function panel() {
+    if (!status?.available) {queueMicrotask(load);return '';}
+    const {sources = [],review = []} = getState().openFinance || {};
+    const sourceRows = sources.length ? sources : connections;
+    return `<section class="panel settings-panel">
+      <h2>Open Finance</h2>
+      <p>Os bancos atualizam o MeuPluggy diariamente. Sincronizar traz os dados já disponíveis.</p>
+      ${status.needs_retry?'<p class="hint">A última tentativa falhou. Você pode tentar mais tarde.</p>':''}
+      ${sourceRows.map(source=>`<div class="summary-account-row">
+        <span><strong>${escape(source.name)}</strong><br>${escape(statuses[source.detail || source.status] || source.status || '—')}
+        ${source.consentExpiresAt?`<br>Consentimento até ${escape(String(source.consentExpiresAt).slice(0,10).split('-').reverse().join('/'))}`:''}
+        ${source.unavailable?.length?`<br>Sem acesso a ${escape(source.unavailable.join(', '))}`:''}</span>
+        <span>Última importação<br>${escape(date(source.importedAt))}</span>
+      </div>`).join('')}
+      ${status.configured ? '' : '<p class="hint">Aguardando cadastro dos itens do MeuPluggy.</p>'}
+      ${status.enabled ? '' : '<p class="hint">A primeira importação aguarda ativação.</p>'}
+      <div class="settings-buttons">
+        <button type="button" class="btn" data-open-finance="check" ${busy||!status.configured?'disabled':''}>Verificar conexões</button>
+        <button type="button" class="btn primary" data-open-finance="sync" ${busy||status.running||!status.enabled?'disabled':''}>Sincronizar dados</button>
+      </div>
+      <p role="status">${escape(busy||status.running?'Sincronização em andamento…':message)}</p>
+      ${review.length?`<details><summary>${review.length} registros separados para conferência</summary>
+        <p class="hint">Pagamentos de fatura e investimentos ficam separados. Confira transferências sem contraparte antes de contabilizar.</p>
+        ${review.slice(0,100).map(row=>`<div class="summary-account-row"><span>
+          <strong>${escape(row.description || row.source)}</strong><br>${escape(row.source)} · ${escape(row.reason)}</span>
+          <span>${row.currency==='BRL'&&row.amount!=null?money(Math.abs(row.amount)):''}
+          ${row.choice?`<button type="button" class="btn small" data-open-finance="review" data-review-id="${escape(row.id)}" ${busy?'disabled':''}>Confirmar como ${row.choice==='income'?'receita':'despesa'}</button>`:''}</span></div>`).join('')}
+        ${review.length>100?'<p class="hint">Mostrando os primeiros 100 registros. O backup JSON inclui a lista completa.</p>':''}
+      </details>`:''}
+    </section>`;
+  }
+  document.addEventListener('click',async event=>{
+    const target=event.target.closest('[data-open-finance]');
+    const action=target?.dataset.openFinance;
+    if (!action||busy) return;
+    busy=true;
+    message='';
+    render();
+    try {
+      if(action==='check') {
+        connections=(await call('check','POST')).connections;
+        message='Consulta às conexões concluída.';
+      } else if(action==='review') {
+        const row=getState().openFinance?.review.find(item=>item.id===target.dataset.reviewId);
+        if(!row?.choice) return;
+        await confirmReview(row);
+        message='Classificação salva. Será aplicada na próxima sincronização.';
+      } else {
+        await synchronize(()=>call('sync','POST'));
+        message='Sincronização concluída.';
+      }
+    } catch (error) {message=error.message;}
+    finally {
+      busy=false;
+      status=await call('status').catch(()=>status);
+      render();
+    }
+  });
+  return {panel};
+}

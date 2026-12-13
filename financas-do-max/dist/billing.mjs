@@ -41,8 +41,30 @@ const payments = state => state.invoicePayments || [];
 const activePayments = state => payments(state).filter(payment => !payment.cancelledAt);
 const purchases = (state, cardId) => state.transactions.filter(t => t.cardId === cardId && t.type === 'expense' && t.status !== 'cancelled');
 export const hasPaidPurchase = (state, transactionId) => activePayments(state).some(p => p.items.some(i => i.transactionId === transactionId));
+function importedInvoice(state, card, month, today) {
+  const bills = (state.openFinance?.bills || []).filter(bill => bill.cardId === card.id && bill.dueDate.startsWith(month));
+  const due = card.openFinance.dueDate;
+  const dueDate = bills.map(bill=>bill.dueDate).sort().at(-1) || (due?.startsWith(month) ? due : null);
+  const rows = purchases(state,card.id).filter(row=>row.openFinance?.dueDate?.startsWith(month));
+  const unbilled = new Set(rows.filter(row=>!row.openFinance.billId).map(row=>row.id));
+  const items = rows.map(row=>({
+    transactionId:row.id,description:row.description,categoryId:row.categoryId,purchaseDate:row.date,
+    index:(row.openFinance.installment || 1)-1,count:row.openFinance.installments || 1,
+    amount:row.openFinance.credit ? -row.amount : row.amount,
+  }));
+  const statementTotal = bills.reduce((sum,bill)=>sum+bill.total,0);
+  const paidAmount = bills.reduce((sum,bill)=>sum+bill.paid,0);
+  const pending = items.filter(item=>unbilled.has(item.transactionId))
+    .reduce((sum,item)=>sum+item.amount,0);
+  const total = statementTotal + pending;
+  const remainingAmount = Math.max(0,statementTotal-paidAmount) + Math.max(0,pending);
+  const status = total>0&&remainingAmount===0?'paid':remainingAmount>0&&dueDate&&today>dueDate?'overdue':bills.length?'closed':'open';
+  return {cardId:card.id,month,dueDate,closingDate:bills.at(-1)?.closingDate||null,configured:false,
+    items,total,paidAmount,remainingAmount,payments:[],status,imported:true};
+}
 export function invoiceFor(state, card, month, today) {
   if (!validMonth(month)) throw new Error('Mês da fatura inválido.');
+  if (card.openFinance) return importedInvoice(state,card,month,today);
   const history = payments(state).filter(p => p.cardId === card.id && p.month === month);
   const recorded = history.filter(p => !p.cancelledAt);
   const items = [];
@@ -67,6 +89,8 @@ export function invoiceFor(state, card, month, today) {
   return {cardId: card.id, month, ...dates, configured: cycleConfigured(card), items, total, paidAmount, remainingAmount, payment, payments: history, status};
 }
 export function invoiceMonths(state, card, beforeMonth) {
+  if (card.openFinance) return [...new Set((state.openFinance?.bills||[]).filter(bill=>bill.cardId===card.id)
+    .map(bill=>bill.dueDate.slice(0,7)).filter(month=>month<beforeMonth))].sort();
   const months = new Set();
   for (const transaction of purchases(state, card.id)) {
     const firstMonth = purchaseInvoiceMonth(card, transaction.date);
@@ -79,6 +103,10 @@ export function invoiceMonths(state, card, beforeMonth) {
   return [...months].sort();
 }
 export function cardCommitment(state, card) {
+  if (card.openFinance) {
+    const {limit, available} = card.openFinance;
+    return {used: limit!=null&&available!=null ? Math.max(0,limit-available) : null,available,overLimit:0};
+  }
   const total = purchases(state, card.id).reduce((sum, t) => sum + t.amount, 0);
   const paid = activePayments(state).filter(p => p.cardId === card.id).reduce((sum, p) => sum + p.amount, 0);
   const used = Math.max(0, total - paid);
@@ -115,6 +143,7 @@ export function assertPurchaseEditable(state, id) {
   if (hasPaidPurchase(state, id)) throw new Error('Esta compra compõe uma fatura já paga. Seu registro está protegido.');
 }
 export function assertPurchaseAllowed(state, transaction) {
+  if (state.cards.find(card=>card.id===transaction.cardId)?.openFinance) throw new Error('Compras deste cartão são importadas pelo Open Finance.');
   if (!transaction.cardId || transaction.status === 'cancelled') return;
   const card = state.cards.find(c => c.id === transaction.cardId);
   if (!card || card.accountId !== transaction.accountId || transaction.type !== 'expense') throw new Error('A compra precisa usar um cartão da conta selecionada.');
@@ -132,6 +161,7 @@ function validatePaymentDetails(state, accountId, date, amount, available) {
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > available) throw new Error('Informe um valor de pagamento entre um centavo e o saldo da fatura.');
 }
 export function registerInvoicePayment(state, {cardId, month, accountId, date, id, amount}) {
+  if (state.cards.find(card=>card.id===cardId)?.openFinance) throw new Error('Pagamentos deste cartão são recuperados pelo Open Finance.');
   if (!id || state.transactions.some(t => t.id === id)) throw new Error('Identificador de pagamento inválido ou já utilizado.');
   const card = state.cards.find(c => c.id === cardId);
   if (!card) throw new Error('Cartão não encontrado.');

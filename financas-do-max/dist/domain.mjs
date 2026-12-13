@@ -34,11 +34,13 @@ export function totals(rows,{basis='consumption'}={}) {
   return {income,expense,balance:income-expense,count:rows.length};
 }
 export function accountBalance(state,id) {
+  const account = state.accounts.find(item=>item.id===id);
+  if(Number.isSafeInteger(account?.openFinance?.balance))return account.openFinance.balance;
   return state.transactions.filter(t=>!t.cardId&&(!t.status||t.status==='completed')).reduce((s,t)=> {
     if (t.toAccountId===id && t.type==='transfer') s+=t.amount;
     if (t.accountId===id) s+=t.type==='income'?t.amount:-t.amount;
     return s;
-  }, state.accounts.find(a=>a.id===id)?.openingBalance || 0);
+  }, account?.openingBalance || 0);
 }
 export function categoryTotals(state,month,account='',{basis='consumption'}={}) {
   return financialReport(state,month,{account,basis}).categories;
@@ -159,7 +161,7 @@ export function validateState(s) {
     if(t.invoicePaymentId&&!(s.invoicePayments||[]).some(p=>p.id===t.invoicePaymentId&&p.id===t.id))throw new Error('Pagamento de fatura sem registro vinculado.');
     if(t.isSubscription!==undefined&&typeof t.isSubscription!=='boolean'||t.subscriptionId!==undefined&&(!s.subscriptions.some(x=>x.id===t.subscriptionId)||t.type!=='expense'||t.invoicePaymentId))throw new Error('Vínculo de assinatura inválido.');
   }
-  for(const c of s.cards)if(!text(c.name,80)||!integer(c.limit)||c.limit<0||!s.accounts.some(a=>a.id===c.accountId)||!Number.isInteger(c.dueDay)||c.dueDay<1||c.dueDay>31)throw new Error('Cartão inválido.');
+  for(const c of s.cards)if(!text(c.name,80)||(!c.openFinance||c.limit!==null)&&(!integer(c.limit)||c.limit<0)||!s.accounts.some(a=>a.id===c.accountId)||(!c.openFinance||c.dueDay!==null)&&(!Number.isInteger(c.dueDay)||c.dueDay<1||c.dueDay>31))throw new Error('Cartão inválido.');
   for(const c of s.cards)if(c.closingDay!=null&&(!Number.isInteger(c.closingDay)||c.closingDay<1||c.closingDay>31))throw new Error('Dia de fechamento inválido.');
   for(const i of s.installments)if(!text(i.name,100)||!integer(i.amount)||i.amount<=0||!Number.isInteger(i.count)||i.count<1||i.count>600||!Number.isInteger(i.paid)||i.paid<0||i.paid>i.count)throw new Error('Parcelamento inválido.');
   for(const x of s.subscriptions)if(!text(x.name,100)||!integer(x.amount)||x.amount<=0||!['month','year'].includes(x.cycle)||!validDate(x.nextDate))throw new Error('Assinatura inválida.');
