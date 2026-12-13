@@ -168,3 +168,18 @@ test('diagnóstico usa os IDs separados, mantém isolamento e não importa dados
   assert.equal(connections[0].hasNamedReserve,true);
   assert.deepEqual(connections[1],{name:'Mercado Pago',status:'CHECK_FAILED',httpStatus:403});
 });
+
+test('código genérico PAGAMENTO preserva compras do cartão e despesas bancárias',()=>{
+  const snapshot=fixture();
+  snapshot.connection.connector.name='MeuPluggy';
+  snapshot.institutionName='Nubank';
+  snapshot.transactions.find(row=>row.id==='purchase').operationType='PAGAMENTO';
+  snapshot.transactions.find(row=>row.id==='meal').operationType='PAGAMENTO';
+  snapshot.transactions.find(row=>row.id==='card-payment').operationType='PAGAMENTO';
+  const state=projectOpenFinance(emptyState(),[snapshot,inter()]);
+  assert.equal(state.cards[0].institutionId,'nubank');
+  assert.equal(state.openFinance.sources[0].name,'Nubank');
+  assert.ok(state.transactions.some(row=>row.description==='Steam'));
+  assert.ok(state.transactions.some(row=>row.description==='iFood'));
+  assert.equal(state.openFinance.review.filter(row=>row.kind==='Pagamento').length,2);
+});

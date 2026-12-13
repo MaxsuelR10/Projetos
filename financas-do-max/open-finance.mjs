@@ -89,7 +89,7 @@ export function createOpenFinance(env, {storeFactory, repository, pluggy} = {}) 
       const deadline = Date.now() + 210_000;
       const snapshots = [];
       for (const id of ids) {
-        try { snapshots.push(await client().snapshot(id,deadline)); }
+        try { snapshots.push({...await client().snapshot(id,deadline), institutionName:namedItems.get(id)}); }
         catch (failure) {
           if (failure.upstreamStatus !== 404) throw failure;
           const name = initial.state.openFinance?.sources.find(source => source.id === id)?.name;
