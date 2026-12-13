@@ -4,7 +4,7 @@ export function createOpenFinanceUI({request, getState, render, escape, money, s
   const statuses = {
     UPDATED:'Atualizada', LOGIN_ERROR:'Falha na conexão', OUTDATED:'Aguardando atualização',
     UPDATING:'Atualizando', USER_AUTHORIZATION_EXPIRED:'Consentimento expirado', ITEM_UNAVAILABLE:'Conexão indisponível',
-    SUCCESS:'Atualizada',
+    SUCCESS:'Atualizada', CHECK_FAILED:'Falha na consulta',
   };
   async function call(path, method = 'GET') {
     const response = await request('/api/open-finance/'+path,{
@@ -21,14 +21,19 @@ export function createOpenFinanceUI({request, getState, render, escape, money, s
   function panel() {
     if (!status?.available) {queueMicrotask(load);return '';}
     const {sources = [],review = []} = getState().openFinance || {};
-    const sourceRows = sources.length ? sources : connections;
+    const sourceRows = connections.length ? connections : sources;
     return `<section class="panel settings-panel">
       <h2>Open Finance</h2>
       <p>Os bancos atualizam o MeuPluggy diariamente. Sincronizar traz os dados já disponíveis.</p>
       ${status.needs_retry?'<p class="hint">A última tentativa falhou. Você pode tentar mais tarde.</p>':''}
       ${sourceRows.map(source=>`<div class="summary-account-row">
         <span><strong>${escape(source.name)}</strong><br>${escape(statuses[source.detail || source.status] || source.status || '—')}
+        ${source.connector&&source.connector!==source.name?`<br>Conector: ${escape(source.connector)}`:''}
+        ${source.httpStatus?`<br>Resposta da Pluggy: HTTP ${escape(source.httpStatus)}`:''}
         ${source.consentExpiresAt?`<br>Consentimento até ${escape(String(source.consentExpiresAt).slice(0,10).split('-').reverse().join('/'))}`:''}
+        ${Number.isInteger(source.accounts)?`<br>Saldos: ${source.balances}/${source.accounts} contas
+        · Transações: ${source.transactions} · Cartões: ${source.cards} · Faturas: ${source.bills}
+        · Investimentos: ${source.investments}<br>Reserva identificada: ${source.hasNamedReserve||source.hasReportedReserve?'sim':'nenhuma retornada'}`:''}
         ${source.unavailable?.length?`<br>Sem acesso a ${escape(source.unavailable.join(', '))}`:''}</span>
         <span>Última importação<br>${escape(date(source.importedAt))}</span>
       </div>`).join('')}
@@ -59,7 +64,8 @@ export function createOpenFinanceUI({request, getState, render, escape, money, s
     try {
       if(action==='check') {
         connections=(await call('check','POST')).connections;
-        message='Consulta às conexões concluída.';
+        message=connections.some(connection=>connection.status==='CHECK_FAILED')
+          ?'Consulta concluída com falhas em uma ou mais conexões.':'Consulta às conexões concluída.';
       } else if(action==='review') {
         const row=getState().openFinance?.review.find(item=>item.id===target.dataset.reviewId);
         if(!row?.choice) return;

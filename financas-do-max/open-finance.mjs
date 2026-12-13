@@ -60,7 +60,12 @@ export function createOpenFinanceRepository(url) {
 
 export function createOpenFinance(env, {storeFactory, repository, pluggy} = {}) {
   const owner = env.OPEN_FINANCE_OWNER_ID?.trim();
-  const ids = [...new Set((env.PLUGGY_ITEM_IDS || '').split(',').map(value => value.trim()).filter(Boolean))];
+  const namedItems = new Map([
+    [env.PLUGGY_ITEM_IDS_NU?.trim(),'Nubank'],
+    [env.PLUGGY_ITEM_IDS_INT?.trim(),'Inter'],
+    [env.PLUGGY_ITEM_IDS_MPAG?.trim(),'Mercado Pago'],
+  ].filter(([id])=>id));
+  const ids = [...new Set([...(env.PLUGGY_ITEM_IDS || '').split(',').map(value => value.trim()).filter(Boolean),...namedItems.keys()])];
   const configured = Boolean(owner && env.PLUGGY_CLIENT_ID && env.PLUGGY_CLIENT_SECRET &&
     ids.length && ids.length <= 5 && ids.every(id => uuid.test(id)));
   const enabled = configured && env.OPEN_FINANCE_IMPORT_ENABLED === 'true';
@@ -114,10 +119,20 @@ export function createOpenFinance(env, {storeFactory, repository, pluggy} = {}) 
       const deadline = Date.now()+210_000;
       const connections = [];
       for (const id of ids) {
-        const {connection:item,accounts,transactions,bills,investments,unavailable} = await client().snapshot(id,deadline);
-        connections.push({name:item.connector?.name || 'MeuPluggy', status:item.status,
+        let snapshot;
+        try { snapshot = await client().snapshot(id,deadline); }
+        catch (failure) {
+          connections.push({name:namedItems.get(id)||'Conexão MeuPluggy',status:'CHECK_FAILED',
+            httpStatus:failure.upstreamStatus||null});
+          continue;
+        }
+        const {connection:item,accounts,transactions,bills,investments,unavailable} = snapshot;
+        const bank = accounts?.filter(account=>account.type==='BANK');
+        connections.push({name:namedItems.get(id) || item.connector?.name || 'MeuPluggy',
+          connector:item.connector?.name || null, status:item.status,
           detail:item.error?.code || item.executionStatus || null, consentExpiresAt:item.consentExpiresAt || null,
-          accounts:accounts?.filter(account=>account.type==='BANK').length,
+          accounts:bank?.length, balances:bank?.filter(account=>Number.isFinite(account.balance)).length,
+          hasReportedReserve:bank?.some(account=>Number.isFinite(account.bankData?.automaticallyInvestedBalance)&&account.bankData.automaticallyInvestedBalance>0),
           cards:accounts?.filter(account=>account.subtype==='CREDIT_CARD').length,
           transactions:transactions?.length,bills:bills?.length,investments:investments?.length,unavailable,
           hasNamedReserve:investments?.some(position=>/cofrinho|caixinha|reserva/i.test(position.name||''))});
