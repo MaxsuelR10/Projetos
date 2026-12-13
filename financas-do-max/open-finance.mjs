@@ -2,6 +2,7 @@ import {createHmac, randomUUID, timingSafeEqual} from 'node:crypto';
 import {neon} from '@neondatabase/serverless';
 import {createPluggyClient} from './pluggy-client.mjs';
 import {hasPreexistingFinance, projectOpenFinance} from './open-finance-map.mjs';
+import {configuredStartDate} from './open-finance-period.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const error = (status, message) => Object.assign(new Error(message), {status});
@@ -77,6 +78,7 @@ export function createOpenFinance(env, {storeFactory, repository, pluggy} = {}) 
 
   async function sync({manual = false} = {}) {
     if (!enabled) throw error(409,'Importação aguardando ativação após o backup e a limpeza confirmada.');
+    const startDate = configuredStartDate(env.OPEN_FINANCE_START_DATE);
     const initial = await store().read();
     if (!initial.state || hasPreexistingFinance(initial.state)) throw error(409,'A primeira importação requer uma carteira vazia.');
     const token = randomUUID();
@@ -89,7 +91,7 @@ export function createOpenFinance(env, {storeFactory, repository, pluggy} = {}) 
       const deadline = Date.now() + 210_000;
       const snapshots = [];
       for (const id of ids) {
-        try { snapshots.push({...await client().snapshot(id,deadline), institutionName:namedItems.get(id)}); }
+        try { snapshots.push({...await client().snapshot(id,deadline,startDate), institutionName:namedItems.get(id)}); }
         catch (failure) {
           if (failure.upstreamStatus !== 404) throw failure;
           const name = initial.state.openFinance?.sources.find(source => source.id === id)?.name;
@@ -97,7 +99,7 @@ export function createOpenFinance(env, {storeFactory, repository, pluggy} = {}) 
         }
       }
       const deletions = await repo().deletions(workspace,ids);
-      const next = projectOpenFinance(initial.state,snapshots,deletions);
+      const next = projectOpenFinance(initial.state,snapshots,deletions,new Date(),startDate);
       await store().write(next,initial.revision);
       ok = true;
       return {updated:snapshots.filter(item => item.accounts).length};
@@ -111,7 +113,8 @@ export function createOpenFinance(env, {storeFactory, repository, pluggy} = {}) 
     get enabled(){return enabled;},
     async status(user) {
       if (!accessible(user)) return {available:false};
-      return {available:true, configured, enabled, ...(enabled ? await repo().status(workspace) : {})};
+      return {available:true, configured, enabled, startDate:configuredStartDate(env.OPEN_FINANCE_START_DATE),
+        ...(enabled ? await repo().status(workspace) : {})};
     },
     async check(user) {
       if (!accessible(user)) throw error(404,'Rota não encontrada.');

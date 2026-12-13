@@ -6,6 +6,7 @@ import {invoiceFor} from '../dist/billing.mjs';
 import {projectOpenFinance,hasPreexistingFinance} from '../open-finance-map.mjs';
 import {createPluggyClient} from '../pluggy-client.mjs';
 import {createOpenFinance,verifyPluggySignature} from '../open-finance.mjs';
+import {configuredStartDate,pluggyCivilDate} from '../open-finance-period.mjs';
 
 const itemId='11111111-1111-4111-8111-111111111111';
 const otherId='22222222-2222-4222-8222-222222222222';
@@ -182,4 +183,55 @@ test('código genérico PAGAMENTO preserva compras do cartão e despesas bancár
   assert.ok(state.transactions.some(row=>row.description==='Steam'));
   assert.ok(state.transactions.some(row=>row.description==='iFood'));
   assert.equal(state.openFinance.review.filter(row=>row.kind==='Pagamento').length,2);
+});
+
+test('corte fixo preserva saldo e parcela antiga de fatura no período, com idempotência',()=>{
+  const snapshot=fixture();
+  snapshot.transactions.find(row=>row.id==='purchase').date='2026-11-28';
+  snapshot.transactions.push(transaction('old-debit','bank',-25,'DEBIT','Compra antiga',{date:'2026-11-30'}));
+  snapshot.transactions.push(transaction('old-bill-row','card',90,'DEBIT','Fatura novembro',
+    {date:'2026-11-10',creditCardMetadata:{billId:'november'}}));
+  snapshot.bills.push({id:'november',accountId:'card',dueDate:'2026-11-16',totalAmount:90,totalAmountCurrencyCode:'BRL'});
+  const now=new Date('2027-02-01T12:00:00Z');
+  const start=configuredStartDate('2026-12-01');
+  const result=projectOpenFinance(emptyState(),[snapshot,inter()],[],now,start);
+  const invoice=invoiceFor(result,result.cards[0],'2026-12',date);
+  assert.equal(result.openFinance.startDate,'2026-12-01');
+  assert.ok(result.accounts.some(account=>account.openFinance?.investedBalance===500));
+  assert.equal(accountBalance(result,result.accounts.find(account=>account.name==='Conta Nubank').id),10019);
+  assert.equal(result.openFinance.bills.length,1);
+  assert.equal(result.transactions.some(row=>row.description==='Compra antiga'||row.description==='Fatura novembro'),false);
+  assert.equal(invoice.total,7000);
+  assert.ok(invoice.items.some(row=>row.purchaseDate==='2026-11-28'&&row.amount===8000&&row.index===1));
+  assert.deepEqual(projectOpenFinance(result,[snapshot,inter()],[],now,start),result);
+
+  const legacy=projectOpenFinance(emptyState(),[snapshot,inter()],[],now);
+  const synced=projectOpenFinance(legacy,[snapshot,inter()],[],now,start);
+  assert.ok(synced.transactions.some(row=>row.description==='Compra antiga'));
+  assert.ok(synced.openFinance.bills.some(bill=>bill.id==='november'));
+});
+
+test('data civil preserva meia-noite de extrato e converte instantes para São Paulo',()=>{
+  assert.equal(pluggyCivilDate('2026-12-01T00:00:00.000Z'),'2026-12-01');
+  assert.equal(pluggyCivilDate('2026-12-01T01:45:00Z'),'2026-11-30');
+  assert.equal(pluggyCivilDate('2026-12-01T03:00:00Z'),'2026-12-01');
+  assert.throws(()=>configuredStartDate('2026-02-30'),{status:503});
+});
+
+test('distingue Pix de terceiro, Pix sem identificação e rendimento creditado',()=>{
+  const snapshot=fixture();
+  snapshot.accounts[0].taxNumber='111.444.777-35';
+  snapshot.transactions.push(
+    transaction('third-out','bank',-70,'DEBIT','Pix terceiro',{operationType:'PIX',
+      paymentData:{receiver:{documentNumber:{value:'123.456.789-09'}}}}),
+    transaction('third-in','bank',100,'CREDIT','Pix de terceiro',{operationType:'PIX',
+      paymentData:{payer:{documentNumber:{value:'123.456.789-09'}}}}),
+    transaction('yield','bank',2,'CREDIT','Rendimento aplicação',{operationType:'RENDIMENTO_APLIC_FINANCEIRA'}),
+  );
+  const state=projectOpenFinance(emptyState(),[snapshot,inter()],[],new Date(),'2026-12-01');
+  assert.equal(state.transactions.find(row=>row.description==='Pix terceiro').type,'expense');
+  assert.equal(state.transactions.find(row=>row.description==='Pix de terceiro').type,'income');
+  assert.equal(state.transactions.find(row=>row.description==='Rendimento aplicação').type,'income');
+  assert.ok(state.openFinance.review.some(row=>row.description==='Pix enviado'&&row.choice==='expense'));
+  assert.doesNotMatch(JSON.stringify(state),/111\.444\.777|123\.456\.789/);
 });

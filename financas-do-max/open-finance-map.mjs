@@ -1,17 +1,12 @@
 import {createHash} from 'node:crypto';
 import {normalize, validateState} from './dist/domain.mjs';
-import {validCivilDate} from './dist/billing.mjs';
 import {suggestInstitution} from './dist/institutions.mjs';
+import {currentTransactionDate, onOrAfterStart, pluggyCivilDate as civil} from './open-finance-period.mjs';
 
 const idOf = (kind, ...key) => 'of-' + kind + '-' + createHash('sha256').update(JSON.stringify(key)).digest('hex').slice(0, 40);
 const fingerprint = (account, name) => account.number
   ? idOf('match', normalize(name), account.type, String(account.number).replace(/[^0-9]/g,'')) : null;
 const label = (value, size = 80) => typeof value === 'string' ? value.trim().slice(0, size) : '';
-const civil = value => {
-  if (typeof value !== 'string') return null;
-  const date = value.slice(0, 10);
-  return validCivilDate(date) ? date : null;
-};
 const day = date => date ? Number(date.slice(8)) : null;
 const cents = value => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
@@ -19,6 +14,11 @@ const cents = value => {
   return Number.isSafeInteger(amount) && Math.abs(amount) <= 100_000_000_000 ? amount : null;
 };
 const matches = (source, pattern) => pattern.test(normalize(source));
+function legalDocument(value) {
+  if (typeof value !== 'string' || !/^[\d.\/-]+$/.test(value)) return null;
+  const digits = value.replace(/\D/g,'');
+  return /^(?:\d{11}|\d{14})$/.test(digits) && !/^(\d)\1+$/.test(digits) ? digits : null;
+}
 const merchantDefaults = [
   [/\bifood\b|\brestaurante\b/, 'Alimentação'],
   [/\bsteam\b/, 'Jogos'],
@@ -27,6 +27,7 @@ const merchantDefaults = [
   [/\bfarmacia\b|\bdrogaria\b/, 'Saúde'],
   [/\bsupermercado\b|\batacadao\b/, 'Mercado'],
   [/\buber\b/, 'Transporte'],
+  [/\brendimento\b/, 'Rendimentos'],
 ];
 
 function categoryFor(state, key, description, origin) {
@@ -54,14 +55,17 @@ export function hasPreexistingFinance(state) {
   );
 }
 
-export function projectOpenFinance(previous, snapshots, deletions = [], now = new Date()) {
+export function projectOpenFinance(previous, snapshots, deletions = [], now = new Date(), startDate = null) {
   const state = structuredClone(previous);
   const of = state.openFinance ??= {initialized: false, rules: [], sources: [], review: [], bills: []};
   of.reviewChoices ??= {};
+  if (startDate) of.startDate = startDate;
   const records = Object.fromEntries(['accounts','cards','transactions','investments'].map(key => [key, new Map(state[key].map(row => [row.id,row]))]));
   const remove = new Set(deletions.map(({item, transaction}) => idOf('txn', item, transaction)));
   for (const item of records.transactions.values()) {
-    if (item.source === 'open-finance' && (remove.has(item.id) || remove.has(item.openFinance?.counterpartId))) {
+    const effective = item.cardId ? item.openFinance?.dueDate || item.date : item.date;
+    if (item.source === 'open-finance' && onOrAfterStart(effective,startDate) &&
+        (remove.has(item.id) || remove.has(item.openFinance?.counterpartId))) {
       item.status = 'cancelled';
       item.openFinance.removed = true;
     }
@@ -69,8 +73,10 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
   const active = snapshots.filter(snapshot => Array.isArray(snapshot.accounts));
   const refreshed = new Set(active.map(snapshot => snapshot.connection.id));
   of.sources = of.sources.filter(source => !snapshots.some(snapshot => snapshot.connection.id === source.id));
-  of.review = of.review.filter(row => !refreshed.has(row.item));
+  // Leave older stored records intact until the user approves historical cleanup.
+  of.review = of.review.filter(row => !refreshed.has(row.item) || (row.date && !onOrAfterStart(row.date,startDate)));
   const accounts = new Map(), bills = new Map(of.bills.map(bill => [bill.id, bill]));
+  const returnedBills = new Map();
   const review = (item, source, reason, row = {}, kind = 'Revisão', choice = '') => {
     if (of.review.length >= 3000) throw new Error('Volume de lançamentos para revisão excede o limite.');
     const id = idOf('review', item, kind, row.id || reason);
@@ -116,7 +122,7 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
         openingBalance:existing?.openingBalance ?? 0,openFinance:{balance:amount,item:connection.id,fingerprint:fingerprint(account,source),
           investedBalance:cents(account.bankData?.automaticallyInvestedBalance),asOf:account.updatedAt||connection.lastUpdatedAt||null}});
       bankIds.push(id);
-      accounts.set(account.id,{id,item:connection.id,source});
+      accounts.set(account.id,{id,item:connection.id,source,ownerDocument:legalDocument(account.taxNumber)});
     }
     for (const account of snapshot.accounts.filter(account => account.subtype === 'CREDIT_CARD')) {
       if (account.currencyCode !== 'BRL') {
@@ -146,6 +152,8 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
       const account = accounts.get(bill.accountId);
       const total = cents(bill.totalAmount), dueDate = civil(bill.dueDate);
       if (!account?.cardId || !dueDate || bill.totalAmountCurrencyCode !== 'BRL' || total === null) continue;
+      returnedBills.set(bill.id,{cardId:account.cardId,dueDate});
+      if (!onOrAfterStart(dueDate,startDate)) continue;
       const payments = [...new Map((bill.payments||[]).filter(payment => payment.id && payment.currencyCode === 'BRL')
         .map(payment => [payment.id,payment])).values()];
       const paid = payments.reduce((sum,payment) => sum+Math.max(0,cents(payment.amount)||0),0);
@@ -163,12 +171,22 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
         openFinance:{source,date:civil(investment.date)}});
     }
     for (const movement of snapshot.investmentMovements || []) {
+      if (!onOrAfterStart(civil(movement.date || movement.tradeDate),startDate)) continue;
       review(connection.id,source,'Posição financeira separada das receitas e despesas.',movement,'Investimento');
     }
   }
   of.bills = [...bills.values()];
-  const inputs = active.flatMap(snapshot => snapshot.transactions).filter(row => accounts.has(row.accountId) &&
-    !remove.has(idOf('txn',accounts.get(row.accountId).item,row.id)));
+  const cardBill = (row, account) => {
+    const id = row.creditCardMetadata?.billId;
+    const bill = id && (returnedBills.get(id) || bills.get(id));
+    if (bill?.cardId === account.cardId && account.cardId) return {id,dueDate:bill.dueDate};
+    return {id:null,dueDate:account.cardId && !id && row.status==='PENDING' ? account.dueDate : null};
+  };
+  const inputs = active.flatMap(snapshot => snapshot.transactions).filter(row => {
+    const account=accounts.get(row.accountId);
+    if (!account || remove.has(idOf('txn',account.item,row.id))) return false;
+    return onOrAfterStart(currentTransactionDate(row,cardBill(row,account).dueDate),startDate);
+  });
   const pix = new Map();
   for (const row of inputs) {
     const account = accounts.get(row.accountId), key = row.paymentData?.paymentMethod === 'PIX' || row.operationType === 'PIX'
@@ -182,9 +200,10 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
   for (const group of pix.values()) {
     if (group.length !== 2) continue;
     const [debit,credit] = group[0].type === 'DEBIT' ? group : [...group].reverse();
+    const sourceAccount=accounts.get(debit.accountId), target=accounts.get(credit.accountId);
+    const sameOwner=!sourceAccount.ownerDocument||!target.ownerDocument||sourceAccount.ownerDocument===target.ownerDocument;
     if (debit.type === 'DEBIT' && credit.type === 'CREDIT' && debit.accountId !== credit.accountId &&
-        cents(debit.amount) < 0 && cents(debit.amount) === -cents(credit.amount)) {
-      const target = accounts.get(credit.accountId);
+        sameOwner && civil(debit.date)===civil(credit.date) && cents(debit.amount) < 0 && cents(debit.amount) === -cents(credit.amount)) {
       linked.set(debit,{...target,counterpartId:idOf('txn',target.item,credit.id)});
       linked.set(credit,null);
     }
@@ -205,20 +224,22 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
     const description = label(row.description || row.descriptionRaw,240) || 'Descrição não informada';
     const merchant = label(row.merchant?.name,100);
     const category = label(row.category,100);
-    const billId = row.creditCardMetadata?.billId;
-    const bill = bills.get(billId);
-    const billAllowed = bill?.cardId === cardId;
-    const dueDate = billAllowed && bill ? bill.dueDate : !billId && row.status === 'PENDING' ? account.dueDate : null;
+    const {id:billId,dueDate} = cardBill(row,account);
     const operation = row.operationType || '';
     const invoiceDescription = matches(description,/\bpagamento (?:da |de |de uma )?fatura\b|^pagamento recebido\b/);
     // A card charge increases the balance. A payment reduces it, even when the
     // connector describes an ordinary charge with the generic PAGAMENTO code.
     const payment = signed < 0 && (operation === 'PAGAMENTO_FATURA' ||
       (cardId && operation === 'PAGAMENTO') || invoiceDescription);
-    const balanceMove = /^(APLICACAO|RESGATE_|OPERACAO_CREDITO)/.test(operation) ||
-      matches(description,/\b(aplicacao|resgate|cofrinho|caixinha|estorno|reembolso)\b/);
+    const patrimonialCode = /^(APLICACAO|RESGATE_|OPERACAO_CREDITO)/.test(operation);
+    const bankYield = !cardId && signed>0 && operation==='RENDIMENTO_APLIC_FINANCEIRA';
+    const balanceMove = !bankYield && (patrimonialCode ||
+      matches(description,/\b(aplicacao|resgate|cofrinho|caixinha|estorno|reembolso)\b/));
     const choice = signed<0?'expense':'income';
-    const ambiguous = !cardId && !linked.has(row) &&
+    const counterparty=signed<0?row.paymentData?.receiver:row.paymentData?.payer;
+    const counterpartyDocument=legalDocument(counterparty?.documentNumber?.value);
+    const confirmedThirdParty=Boolean(account.ownerDocument && counterpartyDocument && counterpartyDocument!==account.ownerDocument);
+    const ambiguous = !cardId && !linked.has(row) && !confirmedThirdParty &&
       (/PIX|TED|DOC|TRANSFERENCIA/.test(operation) || matches(description,/\b(pix|ted|doc|transferencia)\b/));
     const reviewId = idOf('review',item,'Revisão',row.id);
     const unpairedTransfer = ambiguous && of.reviewChoices[reviewId]!==choice;
@@ -230,12 +251,13 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
       : null;
     if (reason || (linked.has(row) && !linked.get(row))) {
       if (old) records.transactions.set(id,{...old,status:'cancelled'});
-      if (reason) review(item,source,reason,row,payment?'Pagamento':'Revisão',
+      const kind = payment?'Pagamento':!cardId&&patrimonialCode?'Investimento':'Revisão';
+      if (reason) review(item,source,reason,row,kind,
         unpairedTransfer&&!payment&&!balanceMove?choice:'');
       continue;
     }
     const key = normalize(merchant || description);
-    const suggestion = categoryFor(state,key,merchant+' '+description,category);
+    const suggestion = categoryFor(state,key,bankYield?'rendimento':merchant+' '+description,category);
     const categoryOverride = Boolean(old && (old.openFinance?.categoryOverride || old.categoryId !== old.openFinance?.suggestion));
     const changedDescription = Boolean(old && (old.openFinance?.descriptionOverride || old.description !== old.openFinance?.display));
     const destination = linked.get(row);
@@ -245,7 +267,7 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
       categoryId:categoryOverride ? old.categoryId : suggestion,source:'open-finance',
       openFinance:{key,suggestion,display:description,original,category,dueDate,
         categoryOverride,descriptionOverride:changedDescription,counterpartId:destination?.counterpartId,
-        billId:billAllowed ? billId : null,credit:Boolean(cardId&&signed<0),
+        billId,credit:Boolean(cardId&&signed<0),
         installment:row.creditCardMetadata?.installmentNumber||null,installments:row.creditCardMetadata?.totalInstallments||null}});
   }
   for (const [key, map] of Object.entries(records)) state[key] = [...map.values()];

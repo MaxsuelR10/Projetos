@@ -21,10 +21,13 @@ export function createOpenFinanceUI({request, getState, render, escape, money, s
   function panel() {
     if (!status?.available) {queueMicrotask(load);return '';}
     const {sources = [],review = []} = getState().openFinance || {};
+    const ambiguous = review.filter(row=>row.kind==='Revisão');
+    const separated = review.filter(row=>row.kind!=='Revisão');
     const sourceRows = connections.length ? connections : sources;
     return `<section class="panel settings-panel">
       <h2>Open Finance</h2>
       <p>Os bancos atualizam o MeuPluggy diariamente. Sincronizar traz os dados já disponíveis.</p>
+      ${status.startDate?`<p>Período de controle a partir de ${escape(status.startDate.split('-').reverse().join('/'))}.</p>`:''}
       ${status.needs_retry?'<p class="hint">A última tentativa falhou. Você pode tentar mais tarde.</p>':''}
       ${sourceRows.map(source=>`<div class="summary-account-row">
         <span><strong>${escape(source.name)}</strong><br>${escape(statuses[source.detail || source.status] || source.status || '—')}
@@ -44,14 +47,13 @@ export function createOpenFinanceUI({request, getState, render, escape, money, s
         <button type="button" class="btn primary" data-open-finance="sync" ${busy||status.running||!status.enabled?'disabled':''}>Sincronizar dados</button>
       </div>
       <p role="status">${escape(busy||status.running?'Sincronização em andamento…':message)}</p>
-      ${review.length?`<details><summary>${review.length} registros separados para conferência</summary>
-        <p class="hint">Pagamentos de fatura e investimentos ficam separados. Confira transferências sem contraparte antes de contabilizar.</p>
-        ${review.slice(0,100).map(row=>`<div class="summary-account-row"><span>
+      ${[[ambiguous,'registros para conferência'],[separated,'movimentações separadas do consumo']].map(([rows,title])=>!rows.length?'':`<details><summary>${rows.length} ${title}</summary>
+        ${rows.slice(0,100).map(row=>`<div class="summary-account-row"><span>
           <strong>${escape(row.description || row.source)}</strong><br>${escape(row.source)} · ${escape(row.reason)}</span>
           <span>${row.currency==='BRL'&&row.amount!=null?money(Math.abs(row.amount)):''}
           ${row.choice?`<button type="button" class="btn small" data-open-finance="review" data-review-id="${escape(row.id)}" ${busy?'disabled':''}>Confirmar como ${row.choice==='income'?'receita':'despesa'}</button>`:''}</span></div>`).join('')}
-        ${review.length>100?'<p class="hint">Mostrando os primeiros 100 registros. O backup JSON inclui a lista completa.</p>':''}
-      </details>`:''}
+        ${rows.length>100?'<p class="hint">Mostrando os primeiros 100 registros. O backup JSON inclui a lista completa.</p>':''}
+      </details>`).join('')}
     </section>`;
   }
   document.addEventListener('click',async event=>{
