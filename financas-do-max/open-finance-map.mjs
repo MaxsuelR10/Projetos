@@ -80,7 +80,7 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
   };
   for (const snapshot of snapshots) {
     const {connection, unavailable = []} = snapshot;
-    const source = label(connection.connector?.name || 'MeuPluggy');
+    const source = label(snapshot.institutionName || connection.connector?.name || 'MeuPluggy');
     const prior = previous.openFinance?.sources?.find(entry => entry.id === connection.id);
     of.sources.push({id:connection.id,name:source,status:label(connection.error?.code || connection.executionStatus || connection.status),
       consentExpiresAt:civil(connection.consentExpiresAt),updatedAt:connection.lastUpdatedAt || null,
@@ -210,7 +210,11 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
     const billAllowed = bill?.cardId === cardId;
     const dueDate = billAllowed && bill ? bill.dueDate : !billId && row.status === 'PENDING' ? account.dueDate : null;
     const operation = row.operationType || '';
-    const payment = /^(PAGAMENTO|PAGAMENTO_FATURA)$/.test(operation) || matches(description,/pagamento (da |de )?fatura|pagamento recebido/);
+    const invoiceDescription = matches(description,/\bpagamento (?:da |de |de uma )?fatura\b|^pagamento recebido\b/);
+    // A card charge increases the balance. A payment reduces it, even when the
+    // connector describes an ordinary charge with the generic PAGAMENTO code.
+    const payment = signed < 0 && (operation === 'PAGAMENTO_FATURA' ||
+      (cardId && operation === 'PAGAMENTO') || invoiceDescription);
     const balanceMove = /^(APLICACAO|RESGATE_|OPERACAO_CREDITO)/.test(operation) ||
       matches(description,/\b(aplicacao|resgate|cofrinho|caixinha|estorno|reembolso)\b/);
     const choice = signed<0?'expense':'income';
