@@ -145,3 +145,26 @@ test('webhook verifica assinatura original, validade e eventos repetidos',async(
   await service.webhook(payload,signature);
   assert.equal(syncs,1);
 });
+
+test('diagnóstico usa os IDs separados, mantém isolamento e não importa dados',async()=>{
+  const env={PLUGGY_CLIENT_ID:'app',PLUGGY_CLIENT_SECRET:'fake',PLUGGY_ITEM_IDS_NU:itemId,
+    PLUGGY_ITEM_IDS_MPAG:otherId,OPEN_FINANCE_OWNER_ID:'owner',OPEN_FINANCE_IMPORT_ENABLED:'false'};
+  const service=createOpenFinance(env,{
+    storeFactory:()=>assert.fail('diagnóstico acessou o armazenamento financeiro'),
+    pluggy:{snapshot:async id=>{
+      if(id===otherId)throw Object.assign(new Error('fake'),{upstreamStatus:403});
+      return fixture();
+    }},
+  });
+  assert.equal((await service.status('owner')).configured,true);
+  assert.equal((await service.status('owner')).enabled,false);
+  await assert.rejects(service.check('visitor'),{status:404});
+  await assert.rejects(service.manual('owner'),{status:409});
+  const {connections}=await service.check('owner');
+  assert.equal(connections[0].name,'Nubank');
+  assert.equal(connections[0].balances,1);
+  assert.equal(connections[0].cards,1);
+  assert.equal(connections[0].bills,1);
+  assert.equal(connections[0].hasNamedReserve,true);
+  assert.deepEqual(connections[1],{name:'Mercado Pago',status:'CHECK_FAILED',httpStatus:403});
+});
