@@ -337,7 +337,9 @@ function deleteCategoryModal(id){
   }});
 }
 function categoryModal(id=''){const c=state.categories.find(x=>x.id===id);openModal(c?'Editar categoria':'Nova categoria',`<form><div class="form-grid icon-field">${field('Ícone','icon',c?.icon||'◌','text','required maxlength="12"')}${field('Nome','name',c?.name||'','text','required maxlength="80"')}</div>${field('Orçamento mensal (R$)','budget',c?String(c.budget/100).replace('.',','):'0','text','required inputmode="decimal"')}<p class="hint">Use zero para deixar a categoria sem limite de gastos.</p>${formFooter()}</form>`,{onSubmit:f=>{const budget=moneyInput(f.get('budget'));if(budget<0)throw new Error('O orçamento não pode ser negativo.');const item={...c,id:c?.id||uid(),name:f.get('name').trim(),icon:f.get('icon').trim(),budget,keywords:c?.keywords||[]};commit(s=>{if(c)s.categories[s.categories.findIndex(x=>x.id===id)]=item;else s.categories.push(item);},'Categoria salva.');closeModal();}});}
-const invoiceStatusLabels={open:'Aberta',closed:'Fechada',overdue:'Atrasada',paid:'Paga'};
+const invoiceStatusLabels={open:'Aberta',closed:'Fechada',overdue:'Atrasada',paid:'Paga',partial:'Parcialmente paga',
+  'awaiting-statement':'Aguardando fatura da instituição',unavailable:'Sem fatura disponível'};
+const invoiceValueLabel = invoice => !invoice.imported?'Total da fatura':invoice.statementTotal!==null?'Total informado pela instituição':'Total calculado pelos lançamentos';
 function renderPendingInvoices(title,invoices,total) {
   if(!invoices.length)return '';
   return `<section class="panel summary-accounts" aria-label="${e(title)}">
@@ -352,10 +354,10 @@ function renderCards() {
       const invoice=invoiceFor(state,card,month,localDate()),limit=cardCommitment(state,card);
       return `<section class="panel credit-card-panel">
         <div class="visual-card" style="${institutionUI.colors(institutionIdentity(card.institutionId))}"><div class="card-top">${institutionUI.badge(card,'card',{name:card.name})}</div><div class="chip"></div><div class="card-digits">Cartão de crédito</div><div class="card-bottom"><span>${e(state.profile.name.toUpperCase())}</span><strong>MAX</strong></div></div>
-        <div class="invoice"><span>Fatura com vencimento em ${e(monthName(month))}</span><strong>${currency(invoice.total)}</strong>
-          ${badge(invoice.payment?'Paga · '+dateLabel(invoice.payment.date):invoiceStatusLabels[invoice.status]+' · vence '+dateLabel(invoice.dueDate),invoice.payment?'soft':'')}
+        <div class="invoice"><span>Fatura com vencimento em ${e(monthName(month))}</span><strong>${invoice.status==='unavailable'?'—':currency(invoice.total)}</strong>
+          ${badge(invoiceStatusLabels[invoice.status]+((invoice.paymentDate||invoice.payment?.date)&&invoice.status==='paid'?' · '+dateLabel(invoice.paymentDate||invoice.payment.date):invoice.dueDate?' · vence '+dateLabel(invoice.dueDate):''),invoice.status==='paid'?'soft':'')}
           ${invoice.paidAmount?`<small>Pago ${currency(invoice.paidAmount)} · Saldo ${currency(invoice.remainingAmount)}</small>`:''}
-          <small class="muted">${invoice.configured?'Ciclo: '+dateLabel(invoice.startDate)+' até antes de '+dateLabel(invoice.closingDate):invoice.imported?'Fatura informada pelo Open Finance.':'Cartão antigo: confira o dia de fechamento antes de pagar.'}</small>
+          <small class="muted">${invoice.configured?'Ciclo: '+dateLabel(invoice.startDate)+' até antes de '+dateLabel(invoice.closingDate):invoice.imported&&invoice.status!=='unavailable'?invoiceValueLabel(invoice):''}</small>
         </div>
         <div class="limit-stats"><div><small>Limite total</small><strong>${card.limit==null?'Não informado':currency(card.limit)}</strong></div><div><small>Comprometido</small><strong>${limit.used==null?'Não informado':currency(limit.used)}</strong></div><div><small>Disponível</small><strong class="positive">${limit.available==null?'Não informado':currency(limit.available)}</strong></div></div>
         <div class="progress large"><i style="width:${card.limit?Math.min(100,limit.used/card.limit*100):0}%"></i></div>
@@ -368,12 +370,12 @@ function renderCards() {
 function invoiceDetails(id,reference=month) {
   const card=state.cards.find(c=>c.id===id),invoice=invoiceFor(state,card,reference,localDate());
   const candidates=invoice.imported||invoice.status==='paid'?[]:csvCardCorrectionCandidates(state,card,reference);
-  openModal('Fatura · '+card.name,`${institutionUI.badge(card,'card')}<div class="invoice-detail-summary"><div><span class="eyebrow">${e(monthName(reference))}</span><strong>Original ${currency(invoice.total)}</strong></div>${badge(invoiceStatusLabels[invoice.status],invoice.payment?'soft':'')}</div>
-    <p>Pago ${currency(invoice.paidAmount)} · Saldo ${currency(invoice.remainingAmount)} · Vencimento ${dateLabel(invoice.dueDate)}</p>
-    <p class="muted">${invoice.configured?'Compras de '+dateLabel(invoice.startDate)+' até antes de '+dateLabel(invoice.closingDate):invoice.imported?'Dados de fatura e parcelas informados pelo Open Finance.':'Informe o dia de fechamento para calcular o ciclo correto.'}</p>
+  openModal('Fatura · '+card.name,`${institutionUI.badge(card,'card')}<div class="invoice-detail-summary"><div><span class="eyebrow">${e(monthName(reference))}</span><strong>${invoice.status==='unavailable'?'—':currency(invoice.total)}</strong></div>${badge(invoiceStatusLabels[invoice.status],invoice.status==='paid'?'soft':'')}</div>
+    ${invoice.status==='unavailable'?'':`<p>${invoiceValueLabel(invoice)} · Vencimento ${dateLabel(invoice.dueDate)}${invoice.closingDate?' · Fechamento '+dateLabel(invoice.closingDate):''}</p>
+    <p>${invoice.imported&&invoice.statementTotal===null?'Pagamentos aguardam confirmação da instituição.':`Pago ${currency(invoice.paidAmount)}${invoice.paymentDate?' · '+dateLabel(invoice.paymentDate):''} · Saldo ${currency(invoice.remainingAmount)}`}</p>`}
     ${invoice.remainingAmount&&invoice.configured?button('Registrar pagamento','invoice-pay','check','btn primary',`data-id="${e(id)}" data-month="${e(reference)}"`):''}
     ${invoice.payments.length?`<h3>Pagamentos</h3>${invoice.payments.map(payment=>`<div class="summary-account-row"><span>${currency(payment.amount)} · ${dateLabel(payment.date)} · ${e(acct(payment.accountId).name)}${payment.cancelledAt?` · Cancelado em ${dateLabel(payment.cancelledAt)}`:''}</span>${payment.cancelledAt?'':button('Editar','invoice-payment-edit','','btn small',`data-id="${e(payment.id)}"`)+button('Cancelar pagamento','invoice-payment-cancel','','btn small',`data-id="${e(payment.id)}"`)}</div>`).join('')}`:''}
-    <div class="invoice-item-list">${invoice.items.map(item=>`<button class="transaction-item" data-action="transaction" data-id="${e(item.transactionId)}"><span class="category-icon">${e(cat(item.categoryId).icon)}</span><span class="transaction-info"><strong>${e(item.description)}</strong><small>${e(cat(item.categoryId).name)} · Parcela ${item.index+1}/${item.count} · compra em ${dateLabel(item.purchaseDate)}</small></span><strong class="amount">${currency(item.amount)}</strong></button>`).join('')||'<p class="muted">Nenhuma parcela nesta fatura.</p>'}</div>
+    <div class="invoice-item-list">${invoice.items.map(item=>`<button class="transaction-item" data-action="transaction" data-id="${e(item.transactionId)}"><span class="category-icon">${e(cat(item.categoryId).icon)}</span><span class="transaction-info"><strong>${e(item.description)}</strong><small>${e(cat(item.categoryId).name)} · Parcela ${item.index+1}/${item.count}${item.purchaseDate?' · compra em '+dateLabel(item.purchaseDate):''}${item.postedDate?' · lançada em '+dateLabel(item.postedDate):''}${item.cycleBasis==='card-cycle'?' · ciclo calculado':item.cycleBasis==='provider-forecast'?' · ciclo previsto pela instituição':''}</small></span><strong class="amount">${currency(item.amount)}</strong></button>`).join('')||'<p class="muted">Nenhuma parcela nesta fatura.</p>'}</div>
     ${candidates.length?'<button class="btn" type="button" id="link-imported-purchases">Vincular despesas importadas</button>':''}`,{wide:true});
   $('#link-imported-purchases')?.addEventListener('click',()=>linkImportedPurchases(card,reference,candidates));
 }
@@ -431,12 +433,24 @@ function invoicePaymentCancelModal(id) {
   });
 }
 function renameImported(list, record){
-  openModal('Renomear registro Open Finance',`<form>${field('Nome local','name',record.name,'text','required maxlength="80"')}${formFooter()}</form>`,{
+  const canSetCycle=list==='cards';
+  const dayAttrs='maxlength="2" pattern="(?:[1-9]|[12][0-9]|3[01])" inputmode="numeric"';
+  openModal('Editar registro Open Finance',`<form>${field('Nome local','name',record.name,'text','required maxlength="80"')}
+    ${canSetCycle?`<div class="form-grid">${field('Dia do fechamento','closingDay',record.closingDay??'','text',dayAttrs)}
+    ${field('Dia do vencimento','dueDay',record.dueDay??'','text',dayAttrs)}</div><p class="hint">Na próxima sincronização, compras sem ciclo informado usam estes dias. Limpe os dois campos para voltar aos dias informados pela instituição.</p>`:''}${formFooter()}</form>`,{
     onSubmit:form=>commitConfirmed(next=>{
       const name=form.get('name').trim();
       if(!name)throw new Error('Informe o nome.');
-      next[list].find(row=>row.id===record.id).name=name;
-    },'Nome atualizado.'),
+      const target=next[list].find(row=>row.id===record.id);
+      if(canSetCycle){
+        const closingDay=Number(form.get('closingDay')),dueDay=Number(form.get('dueDay'));
+        if(Boolean(closingDay)!==Boolean(dueDay))throw new Error('Informe os dois dias do ciclo ou deixe ambos em branco.');
+        target.openFinance.cycle=closingDay&&dueDay?{closingDay,dueDay}:null;
+        target.closingDay=closingDay||null;
+        target.dueDay=dueDay||null;
+      }
+      target.name=name;
+    },'Registro atualizado.'),
   });
 }
 function cardModal(id='') {

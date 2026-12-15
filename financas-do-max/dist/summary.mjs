@@ -24,7 +24,9 @@ export function summaryFor(state, month, {accountId='', cardId='', today=localDa
     .filter(invoice=>invoice.status==='overdue').sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
   const invoiceTotal=invoices.reduce((sum,invoice)=>sum+invoice.remainingAmount,0);
   const cashRows=monthlyRows(state,month,{account:scopeAccount,basis:'cash'}).filter(item=>recordedByCutoff(item.effectiveDate));
-  const cashExpenses=cardId?[]:monthlyRows(state,month,{account:scopeAccount,basis:'consumption'}).filter(item=>!item.cardId&&!item.invoicePaymentId&&item.type==='expense'&&recordedByCutoff(item.date));
+  const cashExpenses=cardId?[]:monthlyRows(state,month,{account:scopeAccount,basis:'consumption'})
+    .filter(item=>!item.cardId&&!item.invoicePaymentId&&!item.openFinance?.movement&&item.type==='expense'&&recordedByCutoff(item.date))
+    .map(item=>item.openFinance?.credit?{...item,amount:-item.amount}:item);
   const transactions=new Map(state.transactions.map(transaction=>[transaction.id,transaction]));
   const creditExpenses=monthInvoices.flatMap(invoice=>invoice.items.map(item=>({
     ...transactions.get(item.transactionId),
@@ -40,7 +42,9 @@ export function summaryFor(state, month, {accountId='', cardId='', today=localDa
     category.total+=row.amount;
   }
   const categories=[...categoryTotals.values()].filter(item=>item.total>0).sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name,'pt-BR'));
-  const pending=cardId?0:state.transactions.filter(item=>!item.cardId&&item.type==='expense'&&item.status==='pending'&&recordedByCutoff(item.date)&&(item.dueDate||item.date).startsWith(month)&&(!scopeAccount||item.accountId===scopeAccount)).reduce((sum,item)=>sum+item.amount,0);
+  const pending=cardId?0:state.transactions.filter(item=>!item.cardId&&!item.openFinance?.movement&&item.type==='expense'&&item.status==='pending'&&
+    (item.source!=='open-finance'||!state.openFinance?.startDate||item.date>=state.openFinance.startDate)&&
+    recordedByCutoff(item.date)&&(item.dueDate||item.date).startsWith(month)&&(!scopeAccount||item.accountId===scopeAccount)).reduce((sum,item)=>sum+item.amount,0);
   return {
     accounts,cards,rows,categories,invoices,overdueInvoices,throughDate,invoiceTotal,
     overdueInvoiceTotal:overdueInvoices.reduce((sum,invoice)=>sum+invoice.remainingAmount,0),

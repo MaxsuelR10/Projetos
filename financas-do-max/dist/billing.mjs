@@ -42,25 +42,31 @@ const activePayments = state => payments(state).filter(payment => !payment.cance
 const purchases = (state, cardId) => state.transactions.filter(t => t.cardId === cardId && t.type === 'expense' && t.status !== 'cancelled');
 export const hasPaidPurchase = (state, transactionId) => activePayments(state).some(p => p.items.some(i => i.transactionId === transactionId));
 function importedInvoice(state, card, month, today) {
-  const bills = (state.openFinance?.bills || []).filter(bill => bill.cardId === card.id && bill.dueDate.startsWith(month));
-  const due = card.openFinance.dueDate;
-  const dueDate = bills.map(bill=>bill.dueDate).sort().at(-1) || (due?.startsWith(month) ? due : null);
-  const rows = purchases(state,card.id).filter(row=>row.openFinance?.dueDate?.startsWith(month));
-  const unbilled = new Set(rows.filter(row=>!row.openFinance.billId).map(row=>row.id));
+  const start = state.openFinance?.startDate;
+  const inMonth = date=>date?.startsWith(month) && (!start || date>=start);
+  const bills = (state.openFinance?.bills || []).filter(bill => bill.cardId === card.id && inMonth(bill.dueDate));
+  const rows = purchases(state,card.id).filter(row=>inMonth(row.openFinance?.dueDate));
+  const dueDate = bills.map(bill=>bill.dueDate).sort().at(-1) || rows[0]?.openFinance.dueDate || null;
+  const closingDate = bills.find(bill=>bill.dueDate===dueDate)?.closingDate || rows.find(row=>row.openFinance.closingDate)?.openFinance.closingDate || null;
   const items = rows.map(row=>({
-    transactionId:row.id,description:row.description,categoryId:row.categoryId,purchaseDate:row.date,
+    transactionId:row.id,description:row.description,categoryId:row.categoryId,
+    purchaseDate:'purchaseDate' in row.openFinance ? row.openFinance.purchaseDate : row.date,
+    postedDate:row.openFinance.postedDate,cycleBasis:row.openFinance.cycleBasis,
     index:(row.openFinance.installment || 1)-1,count:row.openFinance.installments || 1,
     amount:row.openFinance.credit ? -row.amount : row.amount,
   }));
-  const statementTotal = bills.reduce((sum,bill)=>sum+bill.total,0);
+  const statementTotal = bills.length ? bills.reduce((sum,bill)=>sum+bill.total,0) : null;
+  const transactionTotal = items.reduce((sum,item)=>sum+item.amount,0);
   const paidAmount = bills.reduce((sum,bill)=>sum+bill.paid,0);
-  const pending = items.filter(item=>unbilled.has(item.transactionId))
-    .reduce((sum,item)=>sum+item.amount,0);
-  const total = statementTotal + pending;
-  const remainingAmount = Math.max(0,statementTotal-paidAmount) + Math.max(0,pending);
-  const status = total>0&&remainingAmount===0?'paid':remainingAmount>0&&dueDate&&today>dueDate?'overdue':bills.length?'closed':'open';
-  return {cardId:card.id,month,dueDate,closingDate:bills.at(-1)?.closingDate||null,configured:false,
-    items,total,paidAmount,remainingAmount,payments:[],status,imported:true};
+  const paymentDate = bills.map(bill=>bill.paymentDate).filter(Boolean).sort().at(-1) || null;
+  const total = statementTotal ?? transactionTotal;
+  const remainingAmount = Math.max(0,total-paidAmount);
+  const status = total>0 && paidAmount>=total?'paid':
+    !bills.length && !rows.length?'unavailable':
+    bills.length && remainingAmount>0 && today>dueDate?'overdue':
+    paidAmount>0?'partial':bills.length?'closed':closingDate&&today>=closingDate?'awaiting-statement':'open';
+  return {cardId:card.id,month,dueDate,closingDate,configured:false,
+    items,total,statementTotal,transactionTotal,paidAmount,paymentDate,remainingAmount,payments:[],status,imported:true};
 }
 export function invoiceFor(state, card, month, today) {
   if (!validMonth(month)) throw new Error('Mês da fatura inválido.');
@@ -89,8 +95,11 @@ export function invoiceFor(state, card, month, today) {
   return {cardId: card.id, month, ...dates, configured: cycleConfigured(card), items, total, paidAmount, remainingAmount, payment, payments: history, status};
 }
 export function invoiceMonths(state, card, beforeMonth) {
-  if (card.openFinance) return [...new Set((state.openFinance?.bills||[]).filter(bill=>bill.cardId===card.id)
-    .map(bill=>bill.dueDate.slice(0,7)).filter(month=>month<beforeMonth))].sort();
+  if (card.openFinance) return [...new Set([
+    ...(state.openFinance?.bills||[]).filter(bill=>bill.cardId===card.id).map(bill=>bill.dueDate),
+    ...purchases(state,card.id).map(row=>row.openFinance?.dueDate),
+  ].filter(date=>date&&(!state.openFinance?.startDate||date>=state.openFinance.startDate))
+    .map(date=>date.slice(0,7)).filter(month=>month<beforeMonth))].sort();
   const months = new Set();
   for (const transaction of purchases(state, card.id)) {
     const firstMonth = purchaseInvoiceMonth(card, transaction.date);

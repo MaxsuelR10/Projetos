@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {normalize, validateState} from './dist/domain.mjs';
 import {suggestInstitution} from './dist/institutions.mjs';
 import {currentTransactionDate, onOrAfterStart, pluggyCivilDate as civil} from './open-finance-period.mjs';
+import {cardChargeCycle} from './open-finance-card.mjs';
 
 const idOf = (kind, ...key) => 'of-' + kind + '-' + createHash('sha256').update(JSON.stringify(key)).digest('hex').slice(0, 40);
 const fingerprint = (account, name) => account.number
@@ -14,6 +15,13 @@ const cents = value => {
   return Number.isSafeInteger(amount) && Math.abs(amount) <= 100_000_000_000 ? amount : null;
 };
 const matches = (source, pattern) => pattern.test(normalize(source));
+const isPayment = (row, card, amount) => amount < 0 && (row.operationType === 'PAGAMENTO_FATURA' ||
+  (card && row.operationType === 'PAGAMENTO') || matches(row.description || row.descriptionRaw,
+    /\bpagamento (?:da |de |de uma )?fatura\b|^pagamento recebido\b/));
+const transferOperation = row => /^(PIX|TED|DOC|TRANSFERENCIA)/.test(row.operationType || '') ||
+  /^(PIX|TED|DOC|TRANSFERENCIA)$/.test(row.paymentData?.paymentMethod || '') ||
+  matches(row.description || row.descriptionRaw,/\b(pix|ted|doc|transferencia)\b/);
+const participant = (row, debit) => legalDocument((debit ? row.paymentData?.receiver : row.paymentData?.payer)?.documentNumber?.value);
 function legalDocument(value) {
   if (typeof value !== 'string' || !/^[\d.\/-]+$/.test(value)) return null;
   const digits = value.replace(/\D/g,'');
@@ -74,14 +82,15 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
   const refreshed = new Set(active.map(snapshot => snapshot.connection.id));
   of.sources = of.sources.filter(source => !snapshots.some(snapshot => snapshot.connection.id === source.id));
   // Leave older stored records intact until the user approves historical cleanup.
-  of.review = of.review.filter(row => !refreshed.has(row.item) || (row.date && !onOrAfterStart(row.date,startDate)));
+  of.review = of.review.filter(row => !refreshed.has(row.item) || ((row.dueDate||row.date) && !onOrAfterStart(row.dueDate||row.date,startDate)));
   const accounts = new Map(), bills = new Map(of.bills.map(bill => [bill.id, bill]));
-  const returnedBills = new Map();
-  const review = (item, source, reason, row = {}, kind = 'Revisão', choice = '') => {
+  const returnedBills = new Map(bills), paymentEvidence = [];
+  const review = (item, source, reason, row = {}, kind = 'Revisão', choice = '', dueDate = null) => {
     if (of.review.length >= 3000) throw new Error('Volume de lançamentos para revisão excede o limite.');
     const id = idOf('review', item, kind, row.id || reason);
-    if (of.review.some(entry => entry.id === id)) return;
-    of.review.push({id,item,source,reason,kind,choice,date:civil(row.date || row.dueDate),
+    const prior = of.review.findIndex(entry=>entry.id===id);
+    if (prior!==-1) of.review.splice(prior,1);
+    of.review.push({id,item,source,reason,kind,choice,date:civil(row.date || row.dueDate),dueDate,
       description:label(row.description || row.name,240),amount:cents(row.amount),currency:label(row.currencyCode,3)});
   };
   for (const snapshot of snapshots) {
@@ -142,22 +151,31 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
       const available = cents(data.availableCreditLimit);
       const dueDate = civil(data.balanceDueDate);
       const closingDate = civil(data.balanceCloseDate);
-      records.cards.set(id,{...existing,id,accountId,name:existing?.name || label(account.name || source),
+      const cycle = existing?.openFinance?.cycle;
+      const card = {...existing,id,accountId,name:existing?.name || label(account.name || source),
         color:existing?.color || brand?.primary || '#344054',institutionId:existing?.institutionId || brand?.id,
-        limit:limit >= 0 ? limit : null,dueDay:day(dueDate),closingDay:day(closingDate),
-        openFinance:{limit,available,dueDate,closingDate,balance:cents(account.balance),item:connection.id,fingerprint:fingerprint(account,source)}});
-      accounts.set(account.id,{id:accountId,cardId:id,item:connection.id,source,dueDate});
+        limit:limit !== null && limit >= 0 ? limit : null,dueDay:cycle?.dueDay ?? day(dueDate) ?? existing?.dueDay ?? null,
+        closingDay:cycle?.closingDay ?? day(closingDate) ?? existing?.closingDay ?? null,
+        openFinance:{limit,available,dueDate,closingDate,cycle,balance:cents(account.balance),item:connection.id,fingerprint:fingerprint(account,source)}};
+      records.cards.set(id,card);
+      accounts.set(account.id,{id:accountId,cardId:id,item:connection.id,source,card,billsByMonth:new Map(),closingDates:new Map()});
     }
     for (const bill of snapshot.bills) {
       const account = accounts.get(bill.accountId);
       const total = cents(bill.totalAmount), dueDate = civil(bill.dueDate);
       if (!account?.cardId || !dueDate || bill.totalAmountCurrencyCode !== 'BRL' || total === null) continue;
-      returnedBills.set(bill.id,{cardId:account.cardId,dueDate});
-      if (!onOrAfterStart(dueDate,startDate)) continue;
       const payments = [...new Map((bill.payments||[]).filter(payment => payment.id && payment.currencyCode === 'BRL')
         .map(payment => [payment.id,payment])).values()];
-      const paid = payments.reduce((sum,payment) => sum+Math.max(0,cents(payment.amount)||0),0);
-      bills.set(bill.id,{id:bill.id,cardId:account.cardId,dueDate,closingDate:civil(bill.billClosingDate),total,paid});
+      const reported = payments.filter(payment=>cents(payment.amount)).map(payment=>({
+        amount:cents(payment.amount),date:civil(payment.paymentDate),
+      }));
+      const paid = Math.max(0,reported.reduce((sum,payment)=>sum+payment.amount,0));
+      const statement={id:bill.id,cardId:account.cardId,dueDate,month:dueDate.slice(0,7),closingDate:civil(bill.billClosingDate),total,paid,
+        paymentDate:reported.filter(payment=>payment.amount>0&&payment.date).map(payment=>payment.date).sort().at(-1) || null};
+      returnedBills.set(bill.id,statement);
+      if (!onOrAfterStart(dueDate,startDate)) continue;
+      bills.set(bill.id,statement);
+      paymentEvidence.push(...reported.filter(payment=>payment.date&&payment.amount>0).map(payment=>({...payment,account,bill:statement})));
     }
     for (const investment of snapshot.investments) {
       const id = idOf('investment',investment.id), amount = cents(investment.balance);
@@ -176,21 +194,34 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
     }
   }
   of.bills = [...bills.values()];
-  const cardBill = (row, account) => {
-    const id = row.creditCardMetadata?.billId;
-    const bill = id && (returnedBills.get(id) || bills.get(id));
-    if (bill?.cardId === account.cardId && account.cardId) return {id,dueDate:bill.dueDate};
-    return {id:null,dueDate:account.cardId && !id && row.status==='PENDING' ? account.dueDate : null};
-  };
+  const byCard = new Map([...accounts.values()].filter(account=>account.card).map(account=>[account.cardId,account]));
+  for (const bill of [...returnedBills.values()].sort((a,b)=>b.dueDate.localeCompare(a.dueDate))) {
+    const account = byCard.get(bill.cardId);
+    if (!account) continue;
+    const month = bill.dueDate.slice(0,7);
+    if (!account.billsByMonth.has(month)) account.billsByMonth.set(month,bill);
+    if (bill.closingDate && !account.closingDates.has(month)) account.closingDates.set(month,bill.closingDate);
+    account.card.dueDay ??= day(bill.dueDate);
+    account.card.closingDay ??= day(bill.closingDate);
+  }
+  const cycles = new Map();
   const inputs = active.flatMap(snapshot => snapshot.transactions).filter(row => {
     const account=accounts.get(row.accountId);
-    if (!account || remove.has(idOf('txn',account.item,row.id))) return false;
-    return onOrAfterStart(currentTransactionDate(row,cardBill(row,account).dueDate),startDate);
+    if (!account || !row.id) return false;
+    const transactionId = idOf('txn',account.item,row.id);
+    if (remove.has(transactionId)) return false;
+    const cycle = cardChargeCycle(row,account,returnedBills,account.closingDates);
+    cycles.set(row,cycle);
+    if (onOrAfterStart(currentTransactionDate(row,cycle.dueDate),startDate)) return true;
+    const old = records.transactions.get(transactionId);
+    if (old?.source==='open-finance' && cycle.id) {
+      Object.assign(old.openFinance,{billId:cycle.id,dueDate:cycle.dueDate,closingDate:cycle.closingDate,month:cycle.month,cycleBasis:cycle.basis});
+    }
+    return false;
   });
   const pix = new Map();
   for (const row of inputs) {
-    const account = accounts.get(row.accountId), key = row.paymentData?.paymentMethod === 'PIX' || row.operationType === 'PIX'
-      ? row.paymentData?.referenceNumber : null;
+    const account = accounts.get(row.accountId), key = transferOperation(row) ? row.paymentData?.referenceNumber?.trim?.() : null;
     if (!key || account.cardId || row.status !== 'POSTED' || row.currencyCode !== 'BRL') continue;
     const group = pix.get(key) || [];
     group.push(row);
@@ -201,12 +232,24 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
     if (group.length !== 2) continue;
     const [debit,credit] = group[0].type === 'DEBIT' ? group : [...group].reverse();
     const sourceAccount=accounts.get(debit.accountId), target=accounts.get(credit.accountId);
-    const sameOwner=!sourceAccount.ownerDocument||!target.ownerDocument||sourceAccount.ownerDocument===target.ownerDocument;
+    if (of.reviewChoices[idOf('review',sourceAccount.item,'Revisão',debit.id)] || of.reviewChoices[idOf('review',target.item,'Revisão',credit.id)]) continue;
+    const documents = new Set([sourceAccount.ownerDocument,target.ownerDocument,participant(debit,true),participant(credit,false)].filter(Boolean));
+    const sameOwner = documents.size <= 1;
     if (debit.type === 'DEBIT' && credit.type === 'CREDIT' && debit.accountId !== credit.accountId &&
         sameOwner && civil(debit.date)===civil(credit.date) && cents(debit.amount) < 0 && cents(debit.amount) === -cents(credit.amount)) {
       linked.set(debit,{...target,counterpartId:idOf('txn',target.item,credit.id)});
       linked.set(credit,null);
     }
+  }
+  const refunds = /^(ESTORNO|REEMBOLSO)$/;
+  const bankDebitsByReference = new Map();
+  for (const debit of inputs) {
+    const reference=debit.paymentData?.referenceNumber;
+    const account=accounts.get(debit.accountId);
+    if (account.cardId||!reference||debit.status!=='POSTED'||debit.currencyCode!=='BRL'||debit.type!=='DEBIT'||
+      !(cents(debit.amount)<0)||isPayment(debit,false,cents(debit.amount))||linked.has(debit)||refunds.test(debit.operationType||'')) continue;
+    const key=JSON.stringify([debit.accountId,reference]);
+    bankDebitsByReference.set(key,bankDebitsByReference.has(key)?null:debit);
   }
   for (const row of inputs) {
     const account = accounts.get(row.accountId);
@@ -224,51 +267,64 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
     const description = label(row.description || row.descriptionRaw,240) || 'Descrição não informada';
     const merchant = label(row.merchant?.name,100);
     const category = label(row.category,100);
-    const {id:billId,dueDate} = cardBill(row,account);
+    const {id:billId,dueDate,closingDate,month,basis} = cycles.get(row);
+    const meta = row.creditCardMetadata || {};
     const operation = row.operationType || '';
-    const invoiceDescription = matches(description,/\bpagamento (?:da |de |de uma )?fatura\b|^pagamento recebido\b/);
-    // A card charge increases the balance. A payment reduces it, even when the
-    // connector describes an ordinary charge with the generic PAGAMENTO code.
-    const payment = signed < 0 && (operation === 'PAGAMENTO_FATURA' ||
-      (cardId && operation === 'PAGAMENTO') || invoiceDescription);
-    const patrimonialCode = /^(APLICACAO|RESGATE_|OPERACAO_CREDITO)/.test(operation);
+    const payment = isPayment(row,cardId,signed);
+    const paymentReversal = cardId && signed>0 && operation==='PAGAMENTO_FATURA';
+    const paymentCandidates = payment || (!cardId && signed<0 && transferOperation(row)) ? paymentEvidence.filter(entry=>
+      entry.account.item===item && (!cardId || entry.account.cardId===cardId) && entry.amount===-signed && entry.date===date) : [];
+    const matchedPayment = paymentCandidates.length===1 ? paymentCandidates[0] : null;
+    const ownPayment = matchedPayment && (payment || participant(row,true)===account.ownerDocument && account.ownerDocument);
+    const patrimonialCode = /^(?:APLICACAO|RESGATE)(?:_|$)/.test(operation);
     const bankYield = !cardId && signed>0 && operation==='RENDIMENTO_APLIC_FINANCEIRA';
-    const balanceMove = !bankYield && (patrimonialCode ||
-      matches(description,/\b(aplicacao|resgate|cofrinho|caixinha|estorno|reembolso)\b/));
+    const reserveMovement = matches(description,/\b(cofrinho|caixinha|reserva)\b/) &&
+      matches(description,/\b(aplicacao|resgate|guardar|retirada|aporte|transferencia)\b/);
+    const balanceMove = !bankYield && (refunds.test(operation) || matches(description,/\b(aplicacao|resgate|cofrinho|caixinha|estorno|reembolso)\b/));
     const choice = signed<0?'expense':'income';
-    const counterparty=signed<0?row.paymentData?.receiver:row.paymentData?.payer;
-    const counterpartyDocument=legalDocument(counterparty?.documentNumber?.value);
+    const counterpartyDocument=participant(row,signed<0);
     const confirmedThirdParty=Boolean(account.ownerDocument && counterpartyDocument && counterpartyDocument!==account.ownerDocument);
-    const ambiguous = !cardId && !linked.has(row) && !confirmedThirdParty &&
-      (/PIX|TED|DOC|TRANSFERENCIA/.test(operation) || matches(description,/\b(pix|ted|doc|transferencia)\b/));
+    const ownTransfer = Boolean(account.ownerDocument && account.ownerDocument===counterpartyDocument && transferOperation(row));
+    const ambiguous = !cardId && !linked.has(row) && !confirmedThirdParty && !ownTransfer && transferOperation(row);
     const reviewId = idOf('review',item,'Revisão',row.id);
     const unpairedTransfer = ambiguous && of.reviewChoices[reviewId]!==choice;
-    const reason = payment ? 'Pagamento de fatura separado das compras.'
+    const manualChoice = of.reviewChoices[reviewId]===choice;
+    const debit = !cardId && signed>0 && refunds.test(operation) && row.status==='POSTED' &&
+      bankDebitsByReference.get(JSON.stringify([row.accountId,row.paymentData?.referenceNumber]));
+    const bankRefund = Boolean(!manualChoice && debit && signed<=-cents(debit.amount) && date>=civil(debit.date));
+    const movement = !cardId && !manualChoice && (ownPayment || payment ? 'invoice-payment' :
+      linked.has(row) ? null : patrimonialCode || (reserveMovement && !confirmedThirdParty) ? 'investment' : ownTransfer ? 'own-transfer' : null);
+    const cardCredit = /^(ESTORNO|CASHBACK|REEMBOLSO)$/.test(operation) ||
+      matches(description,/\b(estorno|reembolso|cashback)\b/);
+    const reason = paymentReversal ? 'Estorno de pagamento de cartão sem vínculo confirmado com fatura.'
+      : payment && cardId ? ownPayment ? null : 'Pagamento de cartão sem vínculo confirmado com fatura.'
+      : movement || bankYield || manualChoice || bankRefund ? null
       : !cardId && balanceMove ? 'Movimento de patrimônio ou estorno a conciliar.'
       : unpairedTransfer ? 'Transferência sem contraparte confirmada.'
-      : cardId && signed < 0 && !/^(ESTORNO|CASHBACK)$/.test(operation) ? 'Crédito de cartão a conciliar.'
+      : cardId && signed < 0 && !cardCredit ? 'Crédito de cartão a conciliar.'
       : cardId && !dueDate ? 'Vencimento da compra ainda não informado.'
       : null;
-    if (reason || (linked.has(row) && !linked.get(row))) {
+    if (reason || (payment && cardId) || (linked.has(row) && !linked.get(row) && !manualChoice)) {
       if (old) records.transactions.set(id,{...old,status:'cancelled'});
-      const kind = payment?'Pagamento':!cardId&&patrimonialCode?'Investimento':'Revisão';
-      if (reason) review(item,source,reason,row,kind,
-        unpairedTransfer&&!payment&&!balanceMove?choice:'');
+      if (reason) review(item,source,reason,row,'Revisão',unpairedTransfer&&!payment&&!balanceMove?choice:'',dueDate);
       continue;
     }
     const key = normalize(merchant || description);
-    const suggestion = categoryFor(state,key,bankYield?'rendimento':merchant+' '+description,category);
+    const originalRecord = bankRefund && records.transactions.get(idOf('txn',item,debit.id));
+    const suggestion = originalRecord?.categoryId ?? categoryFor(state,key,bankYield?'rendimento':merchant+' '+description,category);
     const categoryOverride = Boolean(old && (old.openFinance?.categoryOverride || old.categoryId !== old.openFinance?.suggestion));
     const changedDescription = Boolean(old && (old.openFinance?.descriptionOverride || old.description !== old.openFinance?.display));
-    const destination = linked.get(row);
+    const destination = manualChoice || movement ? null : linked.get(row);
     records.transactions.set(id,{...old,id,date,amount:Math.abs(signed),accountId:account.id,
-      cardId:cardId||'',toAccountId:destination?.id||'',type:destination?'transfer':cardId||signed<0?'expense':'income',
+      cardId:cardId||'',toAccountId:destination?.id||'',type:destination?'transfer':cardId||bankRefund||signed<0?'expense':'income',
       status:row.status==='POSTED'?'completed':'pending',description:changedDescription?old.description:description,
       categoryId:categoryOverride ? old.categoryId : suggestion,source:'open-finance',
       openFinance:{key,suggestion,display:description,original,category,dueDate,
         categoryOverride,descriptionOverride:changedDescription,counterpartId:destination?.counterpartId,
-        billId,credit:Boolean(cardId&&signed<0),
-        installment:row.creditCardMetadata?.installmentNumber||null,installments:row.creditCardMetadata?.totalInstallments||null}});
+        billId,closingDate,month,cycleBasis:basis,movement,credit:Boolean(cardId&&signed<0)||bankRefund,
+        purchaseDate:civil(meta.purchaseDate || meta.transactionDateTime) || (meta.installmentNumber>1 ? null : date),
+        postedDate:civil(meta.billPostDate),paymentBillId:matchedPayment?.bill.id,
+        installment:meta.installmentNumber||null,installments:meta.totalInstallments||null}});
   }
   for (const [key, map] of Object.entries(records)) state[key] = [...map.values()];
   return validateState(state);

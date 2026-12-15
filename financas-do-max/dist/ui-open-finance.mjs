@@ -20,14 +20,16 @@ export function createOpenFinanceUI({request, getState, render, escape, money, s
   }
   function panel() {
     if (!status?.available) {queueMicrotask(load);return '';}
-    const {sources = [],review = []} = getState().openFinance || {};
-    const ambiguous = review.filter(row=>row.kind==='Revisão');
-    const separated = review.filter(row=>row.kind!=='Revisão');
+    const {sources = [],review = [],lastScheduledAt} = getState().openFinance || {};
+    const current = review.filter(row=>!status.startDate||!(row.dueDate||row.date)||(row.dueDate||row.date)>=status.startDate);
+    const ambiguous = current.filter(row=>row.kind==='Revisão');
+    const separated = current.filter(row=>row.kind!=='Revisão');
     const sourceRows = connections.length ? connections : sources;
     return `<section class="panel settings-panel">
       <h2>Open Finance</h2>
       <p>Os bancos atualizam o MeuPluggy diariamente. Sincronizar traz os dados já disponíveis.</p>
       ${status.startDate?`<p>Período de controle a partir de ${escape(status.startDate.split('-').reverse().join('/'))}.</p>`:''}
+      ${lastScheduledAt?`<p>Última sincronização diária registrada: ${escape(date(lastScheduledAt))}.</p>`:''}
       ${status.needs_retry?'<p class="hint">A última tentativa falhou. Você pode tentar mais tarde.</p>':''}
       ${sourceRows.map(source=>`<div class="summary-account-row">
         <span><strong>${escape(source.name)}</strong><br>${escape(statuses[source.detail || source.status] || source.status || '—')}
@@ -37,6 +39,7 @@ export function createOpenFinanceUI({request, getState, render, escape, money, s
         ${Number.isInteger(source.accounts)?`<br>Saldos: ${source.balances}/${source.accounts} contas
         · Transações: ${source.transactions} · Cartões: ${source.cards} · Faturas: ${source.bills}
         · Investimentos: ${source.investments}<br>Reserva identificada: ${source.hasNamedReserve||source.hasReportedReserve?'sim':'nenhuma retornada'}`:''}
+        ${(source.cardData||[]).map(card=>`<br>Cartão na Pluggy: ${card.records} lançamentos, ${card.withoutBill} sem vínculo com fatura, ${card.withForecast} com previsão no período.<br>Fechamento informado: ${escape(card.closing||'—')} · Vencimento informado: ${escape(card.due||'—')} · Saldo do cartão informado: ${card.currentBalance==null?'—':money(Math.round(card.currentBalance*100))}${card.statements.map(bill=>`<br>Fatura da Pluggy · ${escape(bill.due)} · ${money(Math.round(bill.total*100))} · ${bill.payments} pagamentos informados`).join('')}`).join('')}
         ${source.unavailable?.length?`<br>Sem acesso a ${escape(source.unavailable.join(', '))}`:''}</span>
         <span>Última importação<br>${escape(date(source.importedAt))}</span>
       </div>`).join('')}
