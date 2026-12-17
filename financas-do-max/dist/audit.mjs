@@ -18,6 +18,7 @@ const FIELDS = {
 const NUMBERS = new Set(['openingBalance', 'budget', 'amount', 'installmentCount', 'limit', 'closingDay', 'dueDay', 'totalAmount', 'paidAmount', 'count', 'paid', 'interval', 'occurrencesLimit', 'occurrencesGenerated', 'recurrenceOccurrence', 'monthlyGoal', 'monthlyBudget', 'salary']);
 const BOOLEANS = new Set(['hidden', 'active', 'isSubscription']);
 const NULLABLE = new Set(['endDate', 'occurrencesLimit', 'lastGeneratedAt', 'settledAt']);
+const NULLABLE_CARD = new Set(['limit', 'closingDay', 'dueDay']);
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const plain = object => object !== null && typeof object === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(object));
 const integer = value => Number.isSafeInteger(value) && value >= 0;
@@ -32,8 +33,8 @@ const validTime = value => {
   return Number.isFinite(time.getTime()) && time.toISOString() === value;
 };
 
-function validValue(key, value) {
-  if (value === null) return NULLABLE.has(key);
+function validValue(entity, key, value) {
+  if (value === null) return NULLABLE.has(key) || (entity === 'cards' && NULLABLE_CARD.has(key));
   if (NUMBERS.has(key)) return Number.isSafeInteger(value);
   if (BOOLEANS.has(key)) return typeof value === 'boolean';
   return text(value);
@@ -42,7 +43,7 @@ function validValue(key, value) {
 function validateSnapshot(value, entity, entityId) {
   if (!plain(value) || Object.keys(value).length > FIELDS[entity].length) fail();
   for (const [key, entry] of Object.entries(value)) {
-    if (!FIELDS[entity].includes(key) || !validValue(key, entry)) fail();
+    if (!FIELDS[entity].includes(key) || !validValue(entity, key, entry)) fail();
   }
   if (entity !== 'profile' && (!has(value, 'id') || value.id !== entityId)) fail();
 }
