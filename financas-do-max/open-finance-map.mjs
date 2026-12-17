@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {normalize, validateState} from './dist/domain.mjs';
 import {suggestInstitution} from './dist/institutions.mjs';
+import {cycleConfigured} from './dist/billing.mjs';
 import {currentTransactionDate, onOrAfterStart, pluggyCivilDate as civil} from './open-finance-period.mjs';
 import {cardChargeCycle} from './open-finance-card.mjs';
 
@@ -151,7 +152,8 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
       const available = cents(data.availableCreditLimit);
       const dueDate = civil(data.balanceDueDate);
       const closingDate = civil(data.balanceCloseDate);
-      const cycle = existing?.openFinance?.cycle;
+      const configuredCycle = existing?.openFinance?.cycle;
+      const cycle = configuredCycle && cycleConfigured(configuredCycle) ? configuredCycle : null;
       const card = {...existing,id,accountId,name:existing?.name || label(account.name || source),
         color:existing?.color || brand?.primary || '#344054',institutionId:existing?.institutionId || brand?.id,
         limit:limit !== null && limit >= 0 ? limit : null,dueDay:cycle?.dueDay ?? day(dueDate) ?? existing?.dueDay ?? null,
@@ -292,7 +294,7 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
     const debit = !cardId && signed>0 && refunds.test(operation) && row.status==='POSTED' &&
       bankDebitsByReference.get(JSON.stringify([row.accountId,row.paymentData?.referenceNumber]));
     const bankRefund = Boolean(!manualChoice && debit && signed<=-cents(debit.amount) && date>=civil(debit.date));
-    const movement = !cardId && !manualChoice && (ownPayment || payment ? 'invoice-payment' :
+    const movement = cardId || manualChoice ? null : (ownPayment || payment ? 'invoice-payment' :
       linked.has(row) ? null : patrimonialCode || (reserveMovement && !confirmedThirdParty) ? 'investment' : ownTransfer ? 'own-transfer' : null);
     const cardCredit = /^(ESTORNO|CASHBACK|REEMBOLSO)$/.test(operation) ||
       matches(description,/\b(estorno|reembolso|cashback)\b/);

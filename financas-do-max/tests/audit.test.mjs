@@ -122,6 +122,19 @@ test('retém 300 eventos, acumula descarte e não compartilha objetos com o esta
   assert.equal(validateAudit(previous), previous);
 });
 
+test('registra a configuração de ciclo mesmo quando o cartão conectado ainda não tem dias ou limite', () => {
+  const previous = {cards:[{id:'card-open-finance',name:'Cartão conectado',closingDay:null,dueDay:null,limit:null}]};
+  const next = structuredClone(previous);
+  next.cards[0].closingDay = 16;
+  next.cards[0].dueDay = 20;
+  appendAudit(previous,next,options);
+  const [change] = next.auditLog[0].changes;
+  assert.equal(change.before.closingDay,null);
+  assert.equal(change.after.closingDay,16);
+  assert.equal(change.after.dueDay,20);
+  assert.equal(validateAudit(next),next);
+});
+
 test('backups legados são aceitos; metadados opcionais presentes precisam ser válidos', () => {
   const state = fixture();
   assert.equal(validateAudit(state), state);
