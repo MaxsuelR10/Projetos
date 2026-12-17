@@ -2,7 +2,7 @@ import {createHmac, randomUUID, timingSafeEqual} from 'node:crypto';
 import {neon} from '@neondatabase/serverless';
 import {createPluggyClient} from './pluggy-client.mjs';
 import {hasPreexistingFinance, projectOpenFinance} from './open-finance-map.mjs';
-import {configuredStartDate} from './open-finance-period.mjs';
+import {configuredStartDate,pluggyCivilDate} from './open-finance-period.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const error = (status, message) => Object.assign(new Error(message), {status});
@@ -76,7 +76,7 @@ export function createOpenFinance(env, {storeFactory, repository, pluggy} = {}) 
   const store = () => storeFactory(env.DATABASE_URL,workspace);
   const accessible = user => Boolean(owner && user === owner);
 
-  async function sync({manual = false} = {}) {
+  async function sync({manual = false, scheduled = false} = {}) {
     if (!enabled) throw error(409,'Importação aguardando ativação após o backup e a limpeza confirmada.');
     const startDate = configuredStartDate(env.OPEN_FINANCE_START_DATE);
     const initial = await store().read();
@@ -99,7 +99,9 @@ export function createOpenFinance(env, {storeFactory, repository, pluggy} = {}) 
         }
       }
       const deletions = await repo().deletions(workspace,ids);
-      const next = projectOpenFinance(initial.state,snapshots,deletions,new Date(),startDate);
+      const now = new Date();
+      const next = projectOpenFinance(initial.state,snapshots,deletions,now,startDate);
+      if (scheduled && snapshots.some(snapshot=>snapshot.accounts)) next.openFinance.lastScheduledAt = now.toISOString();
       await store().write(next,initial.revision);
       ok = true;
       return {updated:snapshots.filter(item => item.accounts).length};
@@ -123,7 +125,7 @@ export function createOpenFinance(env, {storeFactory, repository, pluggy} = {}) 
       const connections = [];
       for (const id of ids) {
         let snapshot;
-        try { snapshot = await client().snapshot(id,deadline); }
+        try { snapshot = await client().snapshot(id,deadline,configuredStartDate(env.OPEN_FINANCE_START_DATE)); }
         catch (failure) {
           connections.push({name:namedItems.get(id)||'Conexão MeuPluggy',status:'CHECK_FAILED',
             httpStatus:failure.upstreamStatus||null});
@@ -131,12 +133,24 @@ export function createOpenFinance(env, {storeFactory, repository, pluggy} = {}) 
         }
         const {connection:item,accounts,transactions,bills,investments,unavailable} = snapshot;
         const bank = accounts?.filter(account=>account.type==='BANK');
+        const cardAccounts = accounts?.filter(account=>account.subtype==='CREDIT_CARD');
+        const start = configuredStartDate(env.OPEN_FINANCE_START_DATE);
+        const cardData = cardAccounts?.map(card=>{
+          const rows=transactions.filter(row=>row.accountId===card.id);
+          return {
+            due:pluggyCivilDate(card.creditData?.balanceDueDate),closing:pluggyCivilDate(card.creditData?.balanceCloseDate),
+            currentBalance:card.balance??null,records:rows.length,withoutBill:rows.filter(row=>!row.creditCardMetadata?.billId).length,
+            withForecast:rows.filter(row=>row.creditCardMetadata?.billForecastDate>=start.slice(0,7)).length,
+            statements:bills.filter(bill=>bill.accountId===card.id&&pluggyCivilDate(bill.dueDate)>=start&&bill.totalAmountCurrencyCode==='BRL')
+              .map(bill=>({due:pluggyCivilDate(bill.dueDate),total:bill.totalAmount,payments:bill.payments?.length||0})),
+          };
+        });
         connections.push({name:namedItems.get(id) || item.connector?.name || 'MeuPluggy',
           connector:item.connector?.name || null, status:item.status,
           detail:item.error?.code || item.executionStatus || null, consentExpiresAt:item.consentExpiresAt || null,
           accounts:bank?.length, balances:bank?.filter(account=>Number.isFinite(account.balance)).length,
           hasReportedReserve:bank?.some(account=>Number.isFinite(account.bankData?.automaticallyInvestedBalance)&&account.bankData.automaticallyInvestedBalance>0),
-          cards:accounts?.filter(account=>account.subtype==='CREDIT_CARD').length,
+          cards:cardAccounts?.length,cardData,
           transactions:transactions?.length,bills:bills?.length,investments:investments?.length,unavailable,
           hasNamedReserve:investments?.some(position=>/cofrinho|caixinha|reserva/i.test(position.name||''))});
       }
@@ -148,7 +162,7 @@ export function createOpenFinance(env, {storeFactory, repository, pluggy} = {}) 
     },
     async reconcile() {
       if (!enabled) return;
-      await sync();
+      await sync({scheduled:true});
     },
     async webhook(raw, signature) {
       if (!enabled || !verifyPluggySignature(raw,signature,env.PLUGGY_WEBHOOK_SECRET)) {

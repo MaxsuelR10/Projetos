@@ -19,8 +19,12 @@ export function moneyInput(value) {
 }
 export const normalize = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 export const byDate = (a,b) => b.date.localeCompare(a.date) || a.description.localeCompare(b.description);
+const withinOpenFinancePeriod = (state,row) => row.source!=='open-finance' || !state.openFinance?.startDate ||
+  ((row.cardId && row.openFinance?.dueDate) || row.date)>=state.openFinance.startDate;
+const expenseValue = row => row.openFinance?.credit ? -Math.abs(row.amount) : row.amount;
 export function monthlyRows(state, month, {account='',category='',kind='',search='',hidden=false,basis='consumption',includeCancelled=false}={}) {
   return state.transactions.filter(t => {
+    if(!withinOpenFinancePeriod(state,t))return false;
     if(t.status==='cancelled'&&!includeCancelled)return false;
     if(basis==='cash'&&(t.cardId||t.status&&t.status!=='completed'))return false;
     const date=basis==='cash'?(t.settledAt||t.date):t.date;
@@ -28,9 +32,9 @@ export function monthlyRows(state, month, {account='',category='',kind='',search
   }).map(t=>basis==='cash'?{...t,effectiveDate:t.settledAt||t.date}:t).sort((a,b)=>(b.effectiveDate||b.date).localeCompare(a.effectiveDate||a.date)||byDate(a,b));
 }
 export function totals(rows,{basis='consumption'}={}) {
-  const eligible=rows.filter(t=>t.status!=='cancelled'&&(basis==='cash'?!t.cardId&&(!t.status||t.status==='completed'):!t.invoicePaymentId));
+  const eligible=rows.filter(t=>!t.openFinance?.movement&&t.status!=='cancelled'&&(basis==='cash'?!t.cardId&&(!t.status||t.status==='completed'):!t.invoicePaymentId));
   const income = eligible.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0);
-  const expense = eligible.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0);
+  const expense = eligible.filter(t=>t.type==='expense').reduce((s,t)=>s+expenseValue(t),0);
   return {income,expense,balance:income-expense,count:rows.length};
 }
 export function accountBalance(state,id) {
@@ -47,7 +51,7 @@ export function categoryTotals(state,month,account='',{basis='consumption'}={}) 
 }
 export function dailyTotals(rows,month) {
   const days=new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate();
-  return Array.from({length:days},(_,i)=>rows.filter(t=>t.type==='expense'&&Number((t.effectiveDate||t.date).slice(8))===i+1).reduce((s,t)=>s+t.amount,0));
+  return Array.from({length:days},(_,i)=>rows.filter(t=>!t.openFinance?.movement&&t.type==='expense'&&Number((t.effectiveDate||t.date).slice(8))===i+1).reduce((s,t)=>s+expenseValue(t),0));
 }
 export function financialReport(state,month,{basis='cash',account='',cardId=''}={}) {
   const card=state.cards.find(c=>c.id===cardId);
@@ -61,16 +65,16 @@ export function financialReport(state,month,{basis='cash',account='',cardId=''}=
   }));
   const monthly=invoice?[]:monthlyRows(state,month,{account,basis});
   const rows=invoice?invoiceRows(invoice):basis==='cash'?monthly:[
-    ...monthly.filter(item=>!item.cardId&&!item.invoicePaymentId),
+    ...monthly.filter(item=>!item.cardId&&!item.invoicePaymentId&&!item.openFinance?.movement),
     ...state.cards.filter(item=>!account||item.accountId===account)
       .flatMap(item=>invoiceRows(invoiceFor(state,item,month))).filter(item=>!item.hidden),
   ];
   const summary=totals(rows,{basis:reportBasis});
-  const categories=state.categories.map(category=>({...category,total:rows.filter(t=>t.type==='expense'&&t.status!=='cancelled'&&t.categoryId===category.id&&(reportBasis==='cash'||!t.invoicePaymentId)).reduce((sum,t)=>sum+t.amount,0)})).sort((a,b)=>b.total-a.total);
+  const categories=state.categories.map(category=>({...category,total:rows.filter(t=>!t.openFinance?.movement&&t.type==='expense'&&t.status!=='cancelled'&&t.categoryId===category.id&&(reportBasis==='cash'||!t.invoicePaymentId)).reduce((sum,t)=>sum+expenseValue(t),0)})).sort((a,b)=>b.total-a.total);
   return {rows,summary,categories,invoice,basis:reportBasis};
 }
 export function pendingExpenses(state,month,account='') {
-  const transactions=state.transactions.filter(t=>t.status==='pending'&&!t.cardId&&t.type==='expense'&&(t.dueDate||t.date).startsWith(month)&&(!account||t.accountId===account));
+  const transactions=state.transactions.filter(t=>withinOpenFinancePeriod(state,t)&&!t.openFinance?.movement&&t.status==='pending'&&!t.cardId&&t.type==='expense'&&(t.dueDate||t.date).startsWith(month)&&(!account||t.accountId===account));
   const invoices=state.cards.filter(c=>!account||c.accountId===account).map(card=>invoiceFor(state,card,month));
   return transactions.reduce((sum,t)=>sum+t.amount,0)+invoices.reduce((sum,invoice)=>sum+invoice.remainingAmount,0);
 }
