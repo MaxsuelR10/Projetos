@@ -15,7 +15,7 @@ const formatDate = (date, options) => utcDate(date).toLocaleDateString('pt-BR', 
 
 /** Browser-only view state. Projection rows are never turned into payments here. */
 export function createSubscriptionCalendarUI(ctx) {
-  const {getState, getMonth, setMonth, e, currency, localDate, dateLabel, periodControl, button, refresh} = ctx;
+  const {getState, getMonth, setMonth, e, currency, localDate, dateLabel, button, refresh} = ctx;
   let selectedDate = localDate();
   let mode = 'month';
 
@@ -94,7 +94,6 @@ export function createSubscriptionCalendarUI(ctx) {
     };
 
     return `<section class="panel subscription-calendar" aria-label="Calendário de assinaturas">
-      <div class="card-heading"><div><h2>Calendário de assinaturas</h2><p class="muted">Cobranças previstas e lançamentos vinculados, dia a dia.</p></div>${periodControl()}</div>
       <div class="calendar-view-switch" role="group" aria-label="Visualização do calendário">${MODES.map(([key, label]) => button(label, 'subscription-calendar-mode', '', `btn${mode === key ? ' active' : ''}`, `data-mode="${key}" aria-pressed="${mode === key}"`)).join('')}</div>
       <div class="calendar-day-navigation">
         ${button('Anterior', 'subscription-calendar-prev', 'chevron', 'btn', `aria-label="${e(`${periodName} anterior`)}"`)}

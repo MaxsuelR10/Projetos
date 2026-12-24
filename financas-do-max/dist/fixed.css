@@ -1,0 +1,42 @@
+/* Contas fixas: recorrências, parcelamentos e assinaturas */
+.fixed-panel { padding: 0 var(--sp-5); }
+.fixed-item + .fixed-item { border-top: 1px solid var(--border); }
+.fixed-item > summary { display: flex; align-items: center; gap: var(--sp-3); min-height: 68px; padding: var(--sp-3) 0; cursor: pointer; list-style: none; }
+.fixed-item > summary::-webkit-details-marker, .fixed-done > summary::-webkit-details-marker { display: none; }
+.fixed-item > summary:hover { background: var(--panel-hi); }
+.fixed-item > summary > svg { flex-shrink: 0; color: var(--muted); }
+.fixed-item[open] > summary > svg, .fixed-done[open] > summary > svg:last-child { transform: rotate(180deg); }
+.fixed-item .progress { display: block; max-width: 280px; margin-top: 6px; }
+.fixed-amount { font-size: var(--fs-md); font-weight: 600; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fixed-amount small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
+.fixed-item.is-muted .statement-text strong, .fixed-item.is-muted .fixed-amount { color: var(--muted); }
+.fixed-more { padding: 0 0 var(--sp-4) 48px; }
+.fixed-more p { margin: 0 0 var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+.fixed-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
+.fixed-due { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-4); padding: var(--sp-4); border: 1px solid var(--green); border-radius: var(--r-lg); background: var(--green-dim); }
+.fixed-due strong { display: block; }
+.fixed-due small { color: var(--muted); font-size: var(--fs-sm); }
+.fixed-ok { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); color: var(--muted); }
+.fixed-ok svg { flex-shrink: 0; color: var(--green); }
+.statement-types + .fixed-panel, .statement-types + .empty { margin-top: var(--sp-4); }
+
+.fixed-done { margin-top: var(--sp-3); }
+.fixed-done > summary { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 44px; color: var(--muted); font-weight: 500; cursor: pointer; list-style: none; }
+.fixed-done > summary:hover { color: var(--text); }
+.subscription-calendar { margin-top: var(--sp-2); }
+.subscription-calendar .calendar-empty { display: none; }
+
+.modal .check-label + .recurrence-actions { margin-top: var(--sp-3); }
+
+@media (max-width: 680px) {
+  .fixed-panel { padding: 0 var(--sp-4); }
+  .fixed-more { padding-left: 0; }
+  .fixed-actions .btn { flex: 1 1 auto; }
+  .fixed-due .btn { flex: 1 1 100%; }
+}
+/* No celular os botões do calendário mostram só a seta; o nome continua para leitores de tela */
+@media (max-width: 680px) {
+  .calendar-day-navigation { flex-wrap: nowrap; }
+  .calendar-day-navigation .btn { flex: 0 0 44px; min-width: 44px; padding: 0; gap: 0; font-size: 0; }
+}

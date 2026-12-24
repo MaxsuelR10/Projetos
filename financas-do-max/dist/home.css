@@ -1,0 +1,60 @@
+/* Tela Início */
+.home-summary { display: grid; gap: var(--sp-5); padding: var(--sp-5); }
+.home-balance > span { color: var(--muted); }
+.home-balance > strong { display: block; margin-top: var(--sp-1); font-size: 40px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.home-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); padding-top: var(--sp-5); border-top: 1px solid var(--border); }
+.home-figure { display: flex; align-items: flex-start; gap: var(--sp-3); min-width: 0; }
+.home-figure > div { min-width: 0; }
+.home-figure > div > span, .home-figure small { display: block; color: var(--muted); }
+.home-figure strong { display: block; margin: 2px 0; font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.home-figure-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--panel-hi); color: var(--muted); }
+.is-income .home-figure-icon, .is-income strong { color: var(--green); }
+.is-expense .home-figure-icon { color: var(--red); }
+
+.home-filter-bar { display: flex; align-items: flex-start; gap: var(--sp-3); margin: var(--sp-3) 0; }
+.home-filter-bar details { flex: 1; min-width: 0; }
+.home-filter-bar summary { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 44px; color: var(--muted); font-weight: 500; cursor: pointer; list-style: none; }
+.home-filter-bar summary::-webkit-details-marker { display: none; }
+.home-filter-bar summary:hover { color: var(--text); }
+.home-filter-bar details[open] summary svg:last-child { transform: rotate(180deg); }
+.home-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); max-width: 560px; padding: var(--sp-2) 0 var(--sp-3); }
+.home-filters .field { margin: 0; }
+
+.home-invoices { margin-bottom: var(--sp-4); }
+.home-invoices .card-heading, .home-categories .card-heading, .summary-accounts .card-heading { margin-bottom: var(--sp-2); }
+.home-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); width: 100%; min-height: 60px; padding: var(--sp-2) 0; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); text-align: left; }
+.home-row > strong { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.home-row > svg { color: var(--muted); }
+.home-row small { display: block; margin-top: 2px; color: var(--muted); }
+button.home-row:hover, .home-category:hover { background: var(--panel-hi); }
+
+.home-columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: var(--sp-4); }
+.home-category { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 60px; padding: var(--sp-2) 0; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); text-align: left; }
+.home-category-body { display: grid; flex: 1; gap: 6px; min-width: 0; }
+.home-category-line { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-width: 0; }
+.home-category-line > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.home-category-line strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.home-category small { min-width: 32px; color: var(--muted); text-align: right; }
+.home-category .progress { display: block; margin: 0; }
+.home-categories > .btn { margin-top: var(--sp-3); }
+
+.home-help { margin-top: var(--sp-5); color: var(--muted); }
+.home-help summary { display: inline-block; padding: var(--sp-3) 0; cursor: pointer; }
+.home-help p { max-width: 720px; margin: 0; }
+
+@media (max-width: 900px) {
+  .home-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 680px) {
+  .home-summary { gap: var(--sp-4); padding: var(--sp-4); }
+  .home-balance > strong { font-size: 34px; }
+  .home-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4) var(--sp-3); padding-top: var(--sp-4); }
+  .home-figure { gap: var(--sp-2); }
+  .home-figure strong { font-size: var(--fs-md); }
+  .home-figure-icon { width: 32px; height: 32px; }
+  .home-figure small { display: none; }
+  .is-due { grid-column: 1 / -1; }
+}
+@media (max-width: 360px) {
+  .home-figures { grid-template-columns: minmax(0, 1fr); }
+}
