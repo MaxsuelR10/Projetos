@@ -25,14 +25,13 @@ export function createOpenFinanceUI({request, getState, render, escape, money, s
     const ambiguous = current.filter(row=>row.kind==='Revisão');
     const separated = current.filter(row=>row.kind!=='Revisão');
     const sourceRows = connections.length ? connections : sources;
-    return `<section class="panel settings-panel">
-      <h2>Open Finance</h2>
-      <p>Os bancos atualizam o MeuPluggy diariamente. Sincronizar traz os dados já disponíveis.</p>
-      ${status.startDate?`<p>Período de controle a partir de ${escape(status.startDate.split('-').reverse().join('/'))}.</p>`:''}
-      ${lastScheduledAt?`<p>Última sincronização diária registrada: ${escape(date(lastScheduledAt))}.</p>`:''}
+    return `<p>Sincronizar traz o que os bancos já enviaram ao MeuPluggy, atualizado uma vez por dia.</p>
+      ${status.startDate?`<p>Dados a partir de ${escape(status.startDate.split('-').reverse().join('/'))}.</p>`:''}
+      ${lastScheduledAt?`<p>Última sincronização: ${escape(date(lastScheduledAt))}.</p>`:''}
       ${status.needs_retry?'<p class="hint">A última tentativa falhou. Você pode tentar mais tarde.</p>':''}
       ${sourceRows.map(source=>`<div class="summary-account-row">
         <span><strong>${escape(source.name)}</strong><br>${escape(statuses[source.detail || source.status] || source.status || '—')}
+        ${source.connector||source.httpStatus||source.consentExpiresAt||Number.isInteger(source.accounts)||source.cardData?.length||source.unavailable?.length?'<details><summary>Detalhes</summary>':'<details hidden>'}
         ${source.connector&&source.connector!==source.name?`<br>Conector: ${escape(source.connector)}`:''}
         ${source.httpStatus?`<br>Resposta da Pluggy: HTTP ${escape(source.httpStatus)}`:''}
         ${source.consentExpiresAt?`<br>Consentimento até ${escape(String(source.consentExpiresAt).slice(0,10).split('-').reverse().join('/'))}`:''}
@@ -40,7 +39,7 @@ export function createOpenFinanceUI({request, getState, render, escape, money, s
         · Transações: ${source.transactions} · Cartões: ${source.cards} · Faturas: ${source.bills}
         · Investimentos: ${source.investments}<br>Reserva identificada: ${source.hasNamedReserve||source.hasReportedReserve?'sim':'nenhuma retornada'}`:''}
         ${(source.cardData||[]).map(card=>`<br>Cartão na Pluggy: ${card.records} lançamentos, ${card.withoutBill} sem vínculo com fatura, ${card.withForecast} com previsão no período.<br>Fechamento informado: ${escape(card.closing||'—')} · Vencimento informado: ${escape(card.due||'—')} · Saldo do cartão informado: ${card.currentBalance==null?'—':money(Math.round(card.currentBalance*100))}${card.statements.map(bill=>`<br>Fatura da Pluggy · ${escape(bill.due)} · ${money(Math.round(bill.total*100))} · ${bill.payments} pagamentos informados`).join('')}`).join('')}
-        ${source.unavailable?.length?`<br>Sem acesso a ${escape(source.unavailable.join(', '))}`:''}</span>
+        ${source.unavailable?.length?`<br>Sem acesso a ${escape(source.unavailable.join(', '))}`:''}</details></span>
         <span>Última importação<br>${escape(date(source.importedAt))}</span>
       </div>`).join('')}
       ${status.configured ? '' : '<p class="hint">Aguardando cadastro dos itens do MeuPluggy.</p>'}
@@ -56,8 +55,7 @@ export function createOpenFinanceUI({request, getState, render, escape, money, s
           <span>${row.currency==='BRL'&&row.amount!=null?money(Math.abs(row.amount)):''}
           ${row.choice?`<button type="button" class="btn small" data-open-finance="review" data-review-id="${escape(row.id)}" ${busy?'disabled':''}>Confirmar como ${row.choice==='income'?'receita':'despesa'}</button>`:''}</span></div>`).join('')}
         ${rows.length>100?'<p class="hint">Mostrando os primeiros 100 registros. O backup JSON inclui a lista completa.</p>':''}
-      </details>`).join('')}
-    </section>`;
+      </details>`).join('')}`;
   }
   document.addEventListener('click',async event=>{
     const target=event.target.closest('[data-open-finance]');

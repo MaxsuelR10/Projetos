@@ -1,20 +1,22 @@
-const emailField='<label class="field">E-mail<input name="email" type="email" autocomplete="username" required maxlength="254"></label>';
-const passwordField=(label,name,autocomplete)=>`<label class="field">${label}<input name="${name}" type="password" autocomplete="${autocomplete}" minlength="8" maxlength="128" required></label>`;
-const backButton='<button class="btn" type="button" data-auth-view="login">Voltar para o login</button>';
-const recoveryButton='<button class="btn" type="button" data-auth-view="request">Esqueci minha senha</button>';
+import {icon} from './icons.mjs';
+
+const emailField='<label class="field"><span>E-mail</span><input name="email" type="email" autocomplete="username" required maxlength="254"></label>';
+const passwordField=(label,name,autocomplete)=>`<div class="auth-password"><label class="field"><span>${label}</span><input name="${name}" type="password" autocomplete="${autocomplete}" minlength="8" maxlength="128" required></label><button class="icon-btn" type="button" data-show-password aria-label="Mostrar senha" aria-pressed="false">${icon('eye')}</button></div>`;
+const backButton='<button class="text-link" type="button" data-auth-view="login">Voltar para o login</button>';
+const recoveryButton='<button class="text-link" type="button" data-auth-view="request">Esqueci minha senha</button>';
 const views={
   login:{
-    title:'Seu dinheiro, organizado.',
-    description:'Entre para acessar suas finanças com segurança.',
+    title:'Finanças do Max',
+    description:'Entre para ver seu dinheiro.',
     fields:emailField+passwordField('Senha','password','current-password'),
-    submit:'Fazer login',
-    actions:recoveryButton+'<button class="btn" type="button" data-auth-view="signup">Criar uma conta</button>'
+    submit:'Entrar',
+    actions:recoveryButton+'<button class="text-link" type="button" data-auth-view="signup">Criar conta</button>'
   },
   signup:{
     title:'Crie sua conta',
-    fields:'<label class="field">Nome<input name="name" autocomplete="name" required maxlength="100"></label>'+emailField+passwordField('Senha','password','new-password'),
+    fields:'<label class="field"><span>Nome</span><input name="name" autocomplete="name" required maxlength="100"></label>'+emailField+passwordField('Senha','password','new-password'),
     submit:'Criar conta',
-    actions:'<button class="btn" type="button" data-auth-view="login">Já tenho conta</button>'
+    actions:'<button class="text-link" type="button" data-auth-view="login">Já tenho conta</button>'
   },
   request:{
     title:'Recupere sua senha',
@@ -33,7 +35,7 @@ const views={
     description:'Use uma senha de 8 a 128 caracteres.',
     fields:passwordField('Nova senha','newPassword','new-password')+passwordField('Confirme a nova senha','confirmPassword','new-password'),
     submit:'Redefinir senha',
-    actions:'<button class="btn" type="button" data-auth-view="request">Solicitar outro link</button>'+backButton
+    actions:'<button class="text-link" type="button" data-auth-view="request">Solicitar outro link</button>'+backButton
   },
   done:{
     title:'Senha redefinida',
@@ -84,13 +86,13 @@ export async function requireSession(){
       }
       const {title,description,fields,submit,actions}=views[view];
       app.innerHTML=`<main class="auth-page"><form class="panel auth-panel">
-        <img src="./finance-icon.png" width="96" height="96" alt="Finanças do Max">
+        <img src="./finance-icon.png" width="64" height="64" alt="">
         <h1 tabindex="-1">${title}</h1>
         ${description?`<p>${description}</p>`:''}
         ${fields||''}
         <p role="alert" id="auth-error"></p>
         ${submit?`<button class="btn primary" type="submit">${submit}</button>`:''}
-        ${actions}
+        <div class="auth-links">${actions}</div>
       </form><install-app></install-app></main>`;
       const form=app.querySelector('form');
       const alert=form.querySelector('#auth-error');
@@ -104,6 +106,15 @@ export async function requireSession(){
         button.onclick=()=>{
           if(emailInput)email=emailInput.value;
           show(button.dataset.authView);
+        };
+      }
+      for(const button of form.querySelectorAll('[data-show-password]')){
+        button.onclick=()=>{
+          const input=button.parentElement.querySelector('input'),visible=input.type==='password';
+          input.type=visible?'text':'password';
+          button.setAttribute('aria-pressed',visible);
+          button.setAttribute('aria-label',visible?'Ocultar senha':'Mostrar senha');
+          button.innerHTML=icon(visible?'eye-off':'eye');
         };
       }
       if(!submit)return;

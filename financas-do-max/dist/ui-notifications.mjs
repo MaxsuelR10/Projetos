@@ -55,7 +55,7 @@ export function createNotificationUI({getState,e,toast,refresh,platform=globalTh
   }
   function settings() {
     const available=supported()&&config.configured&&!(ios()&&!installed())&&Notification.permission!=='denied'&&registration;
-    return `<section class="panel settings-panel"><h2>Notificações no celular</h2><p role="status">${e(message())}</p><p class="hint">Faturas e contas: até 3 dias antes e no vencimento. Orçamento mensal e categorias: ao atingir 80% e 100%. Novas contas a pagar: após o cadastro. Cada aviso é enviado uma vez por celular; os detalhes ficam dentro do app.</p><div class="settings-buttons"><button class="btn primary" data-notification="${subscription?'disable':'enable'}" ${!available||busy?'disabled':''}>${subscription?'Desativar neste celular':'Ativar notificações'}</button>${subscription?'<button class="btn" data-notification="test">Enviar teste para este celular</button>':''}</div></section>`;
+    return `<p role="status">${e(message())}</p><ul class="settings-notes"><li>Contas e faturas: até 3 dias antes e no vencimento</li><li>Limites de gastos: em 80% e em 100%</li><li>Contas novas a pagar: após o cadastro</li></ul><div class="settings-buttons"><button class="btn primary" data-notification="${subscription?'disable':'enable'}" ${!available||busy?'disabled':''}>${subscription?'Desativar neste celular':'Ativar notificações'}</button>${subscription?'<button class="btn" data-notification="test">Enviar teste para este celular</button>':''}</div>`;
   }
   function alerts() {
     const events=financialNotifications(getState(),notificationDate());

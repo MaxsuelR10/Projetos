@@ -1,0 +1,26 @@
+/* Orçamento, contas e investimentos */
+.accounts-total { margin-bottom: var(--sp-4); padding: var(--sp-5); }
+.account-card { padding: var(--sp-4) 0; }
+.account-card + .account-card { border-top: 1px solid var(--border); }
+.account-main { display: flex; align-items: center; gap: var(--sp-3); }
+.account-card > p { margin: var(--sp-2) 0 0 52px; font-size: var(--fs-sm); }
+.account-card > .fixed-actions { margin: var(--sp-3) 0 0 52px; }
+.account-main .statement-amount { font-size: var(--fs-lg); }
+.account-main .category-icon { width: 40px; height: 40px; }
+.fixed-ok.is-alert, .fixed-ok.is-alert svg { color: var(--red); }
+.fixed-panel .progress.over > i { background: var(--red); }
+
+.icon-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.icon-picks legend { margin-bottom: var(--sp-2); padding: 0; color: var(--muted); font-weight: 500; }
+.icon-picks label { position: relative; cursor: pointer; }
+.icon-picks input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.icon-picks span { display: flex; align-items: center; justify-content: center; min-height: 48px; border: 1px solid var(--border); border-radius: var(--r-md); color: var(--muted); }
+.icon-picks label:hover span { border-color: var(--muted); color: var(--text); }
+.icon-picks input:checked + span { border-color: var(--green); background: var(--green-dim); color: var(--green); }
+.icon-picks input:focus-visible + span { outline: 2px solid var(--green); outline-offset: 2px; }
+
+@media (max-width: 680px) {
+  .accounts-total { padding: var(--sp-4); }
+  .account-card > p, .account-card > .fixed-actions { margin-left: 0; }
+  .account-main .statement-amount { font-size: var(--fs-md); }
+}

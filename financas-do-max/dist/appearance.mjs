@@ -41,7 +41,3 @@ export function applyPalette(name='green',surface='dark',customColor=''){
   for(const [key,value] of Object.entries(theme.tokens))root.style.setProperty('--'+key,value);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content',theme.tokens.bg);
 }
-
-export function paletteOptions(selected='green'){
-  return Object.entries(palettes).map(([id,p])=>`<option value="${id}" ${id===selected?'selected':''}>${p.name}</option>`).join('')+`<option value="custom" ${selected==='custom'?'selected':''}>Outra cor personalizada…</option>`;
-}
