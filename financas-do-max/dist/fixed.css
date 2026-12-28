@@ -1,11 +1,8 @@
 /* Contas fixas: recorrências, parcelamentos e assinaturas */
 .fixed-panel { padding: 0 var(--sp-5); }
 .fixed-item + .fixed-item { border-top: 1px solid var(--border); }
-.fixed-item > summary { display: flex; align-items: center; gap: var(--sp-3); min-height: 68px; padding: var(--sp-3) 0; cursor: pointer; list-style: none; }
-.fixed-item > summary::-webkit-details-marker, .fixed-done > summary::-webkit-details-marker { display: none; }
-.fixed-item > summary:hover { background: var(--panel-hi); }
-.fixed-item > summary > svg { flex-shrink: 0; color: var(--muted); }
-.fixed-item[open] > summary > svg, .fixed-done[open] > summary > svg:last-child { transform: rotate(180deg); }
+.fixed-done > summary::-webkit-details-marker { display: none; }
+.fixed-done[open] > summary > svg:last-child { transform: rotate(180deg); }
 .fixed-item .progress { display: block; max-width: 280px; margin-top: 6px; }
 .fixed-amount { font-size: var(--fs-md); font-weight: 600; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fixed-amount small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
@@ -40,3 +37,13 @@
   .calendar-day-navigation { flex-wrap: nowrap; }
   .calendar-day-navigation .btn { flex: 0 0 44px; min-width: 44px; padding: 0; gap: 0; font-size: 0; }
 }
+
+/* Itens com as ações sempre à vista */
+.fixed-main { display: flex; align-items: center; gap: var(--sp-3); min-height: 60px; padding-top: var(--sp-3); }
+.fixed-item > .fixed-more { padding-top: var(--sp-2); }
+.fixed-title { margin: var(--sp-5) 0 var(--sp-3); color: var(--muted); font-size: var(--fs-md); font-weight: 500; }
+.fixed-progress { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); margin: 0 0 var(--sp-4); color: var(--muted); }
+.fixed-progress strong { color: var(--text); }
+.fixed-progress .progress { flex: 1 1 100%; margin: 0; }
+.accounts-total > small { display: block; margin-top: var(--sp-1); color: var(--muted); }
+@media (max-width: 680px) { .fixed-actions .btn { padding-inline: 10px; } .fixed-actions .btn svg { width: 16px; } }

@@ -1,7 +1,9 @@
 import {createHash} from 'node:crypto';
 import {normalize, validateState} from './dist/domain.mjs';
 import {suggestInstitution} from './dist/institutions.mjs';
-import {cycleConfigured} from './dist/billing.mjs';
+import {addMonth, cycleConfigured} from './dist/billing.mjs';
+import {releaseOrphans} from './dist/reconciliation.mjs';
+import {linkBankPayments} from './open-finance-payments.mjs';
 import {currentTransactionDate, onOrAfterStart, pluggyCivilDate as civil} from './open-finance-period.mjs';
 import {cardChargeCycle} from './open-finance-card.mjs';
 
@@ -172,7 +174,7 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
         amount:cents(payment.amount),date:civil(payment.paymentDate),
       }));
       const paid = Math.max(0,reported.reduce((sum,payment)=>sum+payment.amount,0));
-      const statement={id:bill.id,cardId:account.cardId,dueDate,month:dueDate.slice(0,7),closingDate:civil(bill.billClosingDate),total,paid,
+      const statement={id:bill.id,payments:reported,cardId:account.cardId,dueDate,month:dueDate.slice(0,7),closingDate:civil(bill.billClosingDate),total,paid,
         paymentDate:reported.filter(payment=>payment.amount>0&&payment.date).map(payment=>payment.date).sort().at(-1) || null};
       returnedBills.set(bill.id,statement);
       if (!onOrAfterStart(dueDate,startDate)) continue;
@@ -328,6 +330,20 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
         postedDate:civil(meta.billPostDate),paymentBillId:matchedPayment?.bill.id,
         installment:meta.installmentNumber||null,installments:meta.totalInstallments||null}});
   }
+  const evidence = active.flatMap(snapshot=>snapshot.transactions).flatMap(row=>{
+    const account=accounts.get(row.accountId), amount=-cents(row.amount), date=civil(row.date);
+    if (!account || !row.id || row.status!=='POSTED' || row.currencyCode!=='BRL' || !(amount>0) || !date || !isPayment(row,account.cardId,-amount)) return [];
+    const id=idOf('txn',account.item,row.id);
+    return remove.has(id) ? [] : [{id,item:account.item,cardId:account.cardId||'',amount,date,reviewId:idOf('review',account.item,'Revisão',row.id)}];
+  });
+  const itemOf = new Map([...records.cards.values()].map(card=>[card.id,card.openFinance?.item]));
+  const linkedPayments = linkBankPayments(of.bills.filter(bill=>refreshed.has(itemOf.get(bill.cardId))&&byCard.has(bill.cardId)),evidence,{itemOf,addMonth});
+  of.unlinkedPayments = linkedPayments.unlinked;
+  for (const {billId,ids,reviewIds} of linkedPayments.links) {
+    for (const id of ids) if (records.transactions.get(id)?.openFinance) records.transactions.get(id).openFinance.paymentBillId = billId;
+    of.review = of.review.filter(row=>!reviewIds.includes(row.id));
+  }
   for (const [key, map] of Object.entries(records)) state[key] = [...map.values()];
+  releaseOrphans(state);
   return validateState(state);
 }

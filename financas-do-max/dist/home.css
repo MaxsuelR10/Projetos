@@ -11,13 +11,7 @@
 .is-income .home-figure-icon, .is-income strong { color: var(--green); }
 .is-expense .home-figure-icon { color: var(--red); }
 
-.home-filter-bar { display: flex; align-items: flex-start; gap: var(--sp-3); margin: var(--sp-3) 0; }
-.home-filter-bar details { flex: 1; min-width: 0; }
-.home-filter-bar summary { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 44px; color: var(--muted); font-weight: 500; cursor: pointer; list-style: none; }
-.home-filter-bar summary::-webkit-details-marker { display: none; }
-.home-filter-bar summary:hover { color: var(--text); }
-.home-filter-bar details[open] summary svg:last-child { transform: rotate(180deg); }
-.home-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); max-width: 560px; padding: var(--sp-2) 0 var(--sp-3); }
+.home-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end; gap: var(--sp-3); margin: var(--sp-4) 0; }
 .home-filters .field { margin: 0; }
 
 .home-invoices { margin-bottom: var(--sp-4); }
@@ -58,3 +52,11 @@ button.home-row:hover, .home-category:hover { background: var(--panel-hi); }
 @media (max-width: 360px) {
   .home-figures { grid-template-columns: minmax(0, 1fr); }
 }
+
+.home-category > svg { flex-shrink: 0; color: var(--muted); }
+.home-category .progress { flex: 1; }
+@media (max-width: 680px) { .home-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 680px) {
+  .home-filters > .field:nth-child(3), .home-filters > .btn { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) { .card-heading a, .card-heading .text-link, .fixed-ok a, .hint a { display: inline-flex; align-items: center; min-height: 44px; } }

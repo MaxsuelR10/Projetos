@@ -4,6 +4,8 @@ const findTransaction = (state, id) => {
   const transaction = state.transactions.find(row => row.id === id);
   if (!transaction) throw new Error('Lançamento não encontrado.');
   if (transaction.invoicePaymentId) throw new Error('Pagamentos de fatura possuem vínculo protegido.');
+  if (transaction.source === 'open-finance') throw new Error('A situação deste lançamento é atualizada pelo banco.');
+  if (transaction.reconciliation) throw new Error('Desfaça a conciliação antes de alterar este lançamento.');
   return transaction;
 };
 

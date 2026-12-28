@@ -164,6 +164,7 @@ export function validateState(s) {
     if(t.cardId&&(t.type!=='expense'||s.cards.find(c=>c.id===t.cardId)?.accountId!==t.accountId||t.invoicePaymentId))throw new Error('Vínculo do cartão inválido.');
     if(t.invoicePaymentId&&!(s.invoicePayments||[]).some(p=>p.id===t.invoicePaymentId&&p.id===t.id))throw new Error('Pagamento de fatura sem registro vinculado.');
     if(t.isSubscription!==undefined&&typeof t.isSubscription!=='boolean'||t.subscriptionId!==undefined&&(!s.subscriptions.some(x=>x.id===t.subscriptionId)||t.type!=='expense'||t.invoicePaymentId))throw new Error('Vínculo de assinatura inválido.');
+    if(t.reconciliation!==undefined&&(!text(t.reconciliation?.transactionId,100)||t.reconciliation.transactionId===t.id||t.status!=='cancelled'||!['pending','completed'].includes(t.reconciliation.status))||t.notSameAs!==undefined&&(!Array.isArray(t.notSameAs)||t.notSameAs.length>20||t.notSameAs.some(id=>!text(id,100))))throw new Error('Conciliação inválida no lançamento.');
   }
   for(const c of s.cards)if(!text(c.name,80)||(!c.openFinance||c.limit!==null)&&(!integer(c.limit)||c.limit<0)||!s.accounts.some(a=>a.id===c.accountId)||(!c.openFinance||c.dueDay!==null)&&(!Number.isInteger(c.dueDay)||c.dueDay<1||c.dueDay>31))throw new Error('Cartão inválido.');
   for(const c of s.cards)if(c.closingDay!=null&&(!Number.isInteger(c.closingDay)||c.closingDay<1||c.closingDay>31))throw new Error('Dia de fechamento inválido.');
