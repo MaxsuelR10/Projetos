@@ -1,4 +1,5 @@
-import {invoiceFor, creditInstallmentPlans, installmentAmount, validMonth, validCivilDate} from './billing.mjs';
+import {summaryFor} from './summary.mjs';
+import {invoiceFor, creditInstallmentPlans, importedInstallmentPlans, installmentAmount, validMonth, validCivilDate} from './billing.mjs';
 import {validateRecurrences} from './recurrences.mjs';
 import {validateAudit} from './audit.mjs';
 import {isValidInstitutionId} from './institutions.mjs';
@@ -100,17 +101,19 @@ export function evaluateAgents(state,month) {
     const t=totals(rows);return {agentId:a.id,name:a.name,severity:'info',text:`${monthName(month)}: ${currency(t.income)} em receitas, ${currency(t.expense)} em despesas e saldo de ${currency(t.balance)}.`};
   });
 }
-export function assistantReply(state,month,input) {
-  const query=normalize(input), rows=monthlyRows(state,month), t=totals(rows), cats=categoryTotals(state,month);
+export function assistantReply(state,month,input,today=localDate()) {
+  // Entradas, saídas e maiores categorias saem da mesma conta usada na tela Início.
+  const overview=reference=>{const s=summaryFor(state,reference,{today});return {income:s.income,expense:s.spending,balance:s.income-s.spending,categories:s.categories};};
+  const query=normalize(input), rows=monthlyRows(state,month), t=overview(month), top=t.categories, cats=categoryTotals(state,month);
   if(/duplicad/.test(query)) {const d=findDuplicates(rows);return d.length?`Encontrei ${d.length} possível(is) duplicidade(s): ${d.map(x=>`${x.description} (${currency(x.amount)})`).join(', ')}. São indícios; confira os lançamentos antes de excluir.`:'Não encontrei lançamentos com a mesma descrição, valor, data e conta neste mês.';}
   if(/assinatur|recorrent/.test(query)) {const s=state.subscriptions.filter(x=>x.active);const amount=s.reduce((n,x)=>n+(x.cycle==='year'?Math.round(x.amount/12):x.amount),0);return `Você tem ${s.length} assinatura(s) ativa(s), equivalentes a ${currency(amount)} por mês e ${currency(amount*12)} por ano. ${s.map(x=>`${x.name}: ${currency(x.amount)}/${x.cycle==='year'?'ano':'mês'}`).join('; ')}.`;}
-  if(/parcel/.test(query)) {const s=installmentSummary([...state.installments,...creditInstallmentPlans(state)]);return `Há ${s.count} compra(s) parcelada(s) em andamento, com ${currency(s.monthly)} de compromisso mensal e ${currency(s.remaining)} ainda a pagar. Esses valores não são somados novamente às despesas do extrato.`;}
-  if(/compar|mes passado|anterior/.test(query)){const prev=totals(monthlyRows(state,shiftMonth(month,-1)));const delta=t.expense-prev.expense;return `Em ${monthName(month)}, as despesas foram ${currency(t.expense)}. No mês anterior, ${currency(prev.expense)}: ${currency(Math.abs(delta))} ${delta>=0?'a mais':'a menos'}.`;}
+  if(/parcel/.test(query)) {const s=installmentSummary([...state.installments,...creditInstallmentPlans(state),...importedInstallmentPlans(state,today)]);return `Há ${s.count} compra(s) parcelada(s) em andamento, com ${currency(s.monthly)} de compromisso mensal e ${currency(s.remaining)} ainda a pagar. Esses valores não são somados novamente às despesas do extrato.`;}
+  if(/compar|mes passado|anterior/.test(query)){const prev=overview(shiftMonth(month,-1));const delta=t.expense-prev.expense;return `Em ${monthName(month)}, as despesas foram ${currency(t.expense)}. No mês anterior, ${currency(prev.expense)}: ${currency(Math.abs(delta))} ${delta>=0?'a mais':'a menos'}.`;}
   if(/saldo|receita|recebi|entrou/.test(query))return `No período de ${monthName(month)}, entraram ${currency(t.income)} e saíram ${currency(t.expense)}. O resultado é ${currency(t.balance)}. Nas suas contas, o saldo registrado é ${currency(state.accounts.reduce((n,a)=>n+accountBalance(state,a.id),0))}.`;
   const category=cats.find(c=>query.includes(normalize(c.name)) || c.keywords.some(k=>query.includes(k)));
   if(category) return `${category.name}: ${currency(category.total)} em despesas em ${monthName(month)}.${category.budget?` Seu orçamento é ${currency(category.budget)}; ${category.total>category.budget?'ultrapassou em '+currency(category.total-category.budget):'restam '+currency(category.budget-category.total)}.`:''}`;
-  if(/econom|limite|orcamento/.test(query))return `As maiores categorias são ${cats.filter(c=>c.total>0).slice(0,3).map(c=>`${c.name} (${currency(c.total)})`).join(', ')||'ainda não registradas'}. Defina limites em Categorias para acompanhar seus gastos. Uma redução hipotética de 10% nas despesas deste mês representa ${currency(Math.round(t.expense*.1))}.`;
-  if(/gastei|gastos|resumo|analise|despesas/.test(query))return `Em ${monthName(month)}, você registrou ${rows.length} transações: ${currency(t.expense)} em despesas e ${currency(t.income)} em receitas. Maior categoria: ${cats[0]?.total?`${cats[0].name}, com ${currency(cats[0].total)}`:'nenhuma ainda'}. Posso detalhar categorias, comparar meses, encontrar duplicidades e resumir assinaturas.`;
+  if(/econom|limite|orcamento/.test(query))return `As maiores categorias são ${top.slice(0,3).map(c=>`${c.name} (${currency(c.total)})`).join(', ')||'ainda não registradas'}. Defina limites em Categorias para acompanhar seus gastos. Uma redução hipotética de 10% nas despesas deste mês representa ${currency(Math.round(t.expense*.1))}.`;
+  if(/gastei|gastos|resumo|analise|despesas/.test(query))return `Em ${monthName(month)}, você gastou ${currency(t.expense)} e recebeu ${currency(t.income)}. Maior categoria: ${top[0]?`${top[0].name}, com ${currency(top[0].total)}`:'nenhuma ainda'}. Posso detalhar categorias, comparar meses, encontrar duplicidades e resumir assinaturas.`;
   return 'Sou seu assistente local: calculo respostas a partir dos dados registrados aqui. Pergunte “Quanto gastei este mês?”, “Compare com o mês passado”, “Quais são minhas assinaturas?” ou “Há cobranças duplicadas?”. Não consulto a internet nem utilizo um modelo de IA nesta versão.';
 }
 export function parseCSV(text, {cardInvoice=false}={}) {

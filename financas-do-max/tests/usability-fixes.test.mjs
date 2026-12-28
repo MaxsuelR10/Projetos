@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectOpenFinance} from '../open-finance-map.mjs';
 import {invoiceFor, importedInstallmentPlans} from '../dist/billing.mjs';
-import {financialReport, seedState, validateState} from '../dist/domain.mjs';
+import {assistantReply, currency, financialReport, seedState, validateState} from '../dist/domain.mjs';
 import {summaryFor} from '../dist/summary.mjs';
 import {settleTransaction} from '../dist/financial-operations.mjs';
 import {reconciliationCandidates, reconciliationSuggestions, reconcileTransactions, undoReconciliation, dismissSuggestion} from '../dist/reconciliation.mjs';
@@ -132,4 +132,15 @@ test('parcelas do Open Finance aparecem como uma compra só', () => {
   const plans = importedInstallmentPlans(sync({transactions: [parcel(1, '2027-01'), parcel(2, '2027-02')]}), TODAY);
   assert.equal(plans.length, 1);
   assert.deepEqual([plans[0].name, plans[0].count, plans[0].paid, plans[0].totalAmount], ['Geladeira', 3, 0, 30000]);
+});
+
+test('Max responde com os mesmos valores do Início, inclusive quando só há fatura no mês', () => {
+  const state = sync({bills: [bill('b', 'A', 270)], transactions: [
+    tx('Loja', 'A', 270, '2026-11-20', {creditCardMetadata: {billId: 'b'}}), tx('Salário', 'bank', 1000, '2026-12-05')]});
+  const report = summaryFor(state, '2026-12', {today: TODAY});
+  assert.equal(report.spending, 27000);
+  const reply = assistantReply(state, '2026-12', 'Quanto gastei este mês?', TODAY);
+  assert.ok(reply.includes(`você gastou ${currency(report.spending)} e recebeu ${currency(report.income)}`), reply);
+  assert.ok(reply.includes(`${report.categories[0].name}, com ${currency(report.categories[0].total)}`), reply);
+  assert.ok(assistantReply(state, '2026-12', 'Compare com o mês passado', TODAY).includes(`as despesas foram ${currency(report.spending)}`));
 });
