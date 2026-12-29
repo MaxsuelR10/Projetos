@@ -6,7 +6,7 @@ export function createFinancialOperationsUI(ctx) {
   let historyPage=1;
   function toolbar(id){
     const state=getState(),row=state.transactions.find(item=>item.id===id);if(!row)return '';
-    const protectedRow=row.invoicePaymentId||hasPaidPurchase(state,id),actions=[];
+    const protectedRow=row.invoicePaymentId||row.source==='open-finance'||row.reconciliation||hasPaidPurchase(state,id),actions=[];
     if(!protectedRow){
       if(row.status==='pending'&&!row.cardId)actions.push(button(row.type==='income'?'Registrar recebimento':'Registrar pagamento','transaction-settle','check','btn small',`data-id="${e(id)}"`));
       actions.push(row.status==='cancelled'?button(row.cardId?'Restaurar compra no cartão':'Restaurar como pendente','transaction-restore','repeat','btn small',`data-id="${e(id)}"`):button(row.type==='transfer'?'Estornar transferência':'Cancelar lançamento','transaction-cancel','close','btn small',`data-id="${e(id)}"`));

@@ -57,8 +57,13 @@ function importedInvoice(state, card, month, today) {
   }));
   const statementTotal = bills.length ? bills.reduce((sum,bill)=>sum+bill.total,0) : null;
   const transactionTotal = items.reduce((sum,item)=>sum+item.amount,0);
-  const paidAmount = bills.reduce((sum,bill)=>sum+bill.paid,0);
-  const paymentDate = bills.map(bill=>bill.paymentDate).filter(Boolean).sort().at(-1) || null;
+  // Pagamentos informados na fatura ou, na falta deles, o identificado no extrato do banco.
+  const bankPayments = bills.flatMap(bill=>bill.inferredPayments?.length ? bill.inferredPayments.map(payment=>({...payment,inferred:true})) :
+    bill.payments || (bill.paid>0 ? [{amount:bill.paid,date:bill.paymentDate}] : []));
+  const paidAmount = bills.reduce((sum,bill)=>sum+bill.paid+(bill.inferredPayments||[]).reduce((value,payment)=>value+payment.amount,0),0);
+  const paymentDate = bankPayments.filter(payment=>payment.amount>0).map(payment=>payment.date).filter(Boolean).sort().at(-1) || null;
+  const billIds = new Set(bills.map(bill=>bill.id));
+  const unlinkedPayments = paidAmount>0 ? [] : (state.openFinance?.unlinkedPayments || []).filter(payment=>payment.billIds.some(id=>billIds.has(id)));
   const total = statementTotal ?? transactionTotal;
   const remainingAmount = Math.max(0,total-paidAmount);
   const status = total>0 && paidAmount>=total?'paid':
@@ -66,7 +71,7 @@ function importedInvoice(state, card, month, today) {
     bills.length && remainingAmount>0 && today>dueDate?'overdue':
     paidAmount>0?'partial':bills.length?'closed':closingDate&&today>=closingDate?'awaiting-statement':'open';
   return {cardId:card.id,month,dueDate,closingDate,configured:false,
-    items,total,statementTotal,transactionTotal,paidAmount,paymentDate,remainingAmount,payments:[],status,imported:true};
+    items,total,statementTotal,transactionTotal,paidAmount,paymentDate,remainingAmount,payments:[],bankPayments,unlinkedPayments,status,imported:true};
 }
 export function invoiceFor(state, card, month, today) {
   if (!validMonth(month)) throw new Error('Mês da fatura inválido.');
@@ -146,6 +151,39 @@ export function creditInstallmentPlans(state) {
     const paidIndexes=new Set([...paidItems].filter(([index, amount])=>amount===installmentAmount(transaction.amount,count,index)).map(([index])=>index));
     let nextIndex=0;while(nextIndex<count&&paidIndexes.has(nextIndex))nextIndex++;
     return {id:transaction.id,transactionId:transaction.id,cardId:card.id,name:transaction.description,accountId:transaction.accountId,categoryId:transaction.categoryId,amount:installmentAmount(transaction.amount,count,Math.min(nextIndex,count-1))-(paidItems.get(nextIndex)||0),count,paid:paidIndexes.size,totalAmount:transaction.amount,paidAmount:[...paidItems.values()].reduce((sum,amount)=>sum+amount,0),nextMonth:purchaseInvoiceMonth(card,transaction.date,Math.min(nextIndex,count-1)),hidden:false};
+  });
+}
+// No Open Finance cada parcela chega como um lançamento; aqui elas viram uma compra só.
+// Parcelas que o banco ainda não enviou são estimadas pelo valor da última recebida.
+export function importedInstallmentPlans(state, today) {
+  const plans = new Map(), invoices = new Map();
+  for (const row of state.transactions) {
+    const {installment, installments, dueDate, credit} = row.openFinance || {};
+    if (!row.cardId || row.status === 'cancelled' || credit || !(installments>1) || !(installment>=1) || installment>installments || !dueDate) continue;
+    const card = state.cards.find(item=>item.id===row.cardId);
+    if (!card?.openFinance) continue;
+    const month = dueDate.slice(0,7), firstMonth = addMonth(month,1-installment);
+    const name = row.description.replace(/\s*[-(]?\s*(?:parc(?:ela)?\.?\s*)?\d{1,3}\s*(?:\/|de)\s*\d{1,3}\s*\)?\s*$/i,'').trim() || row.description;
+    let copy = 0, key;
+    do key = JSON.stringify([card.id,name.toLowerCase(),installments,firstMonth,copy++]); while (plans.get(key)?.rows.has(installment));
+    const plan = plans.get(key) || {card,name,count:installments,firstMonth,rows:new Map()};
+    plan.rows.set(installment,row);
+    plans.set(key,plan);
+  }
+  const paidInvoice = (card,month) => {
+    const key = card.id+month;
+    if (!invoices.has(key)) invoices.set(key,invoiceFor(state,card,month,today).status==='paid');
+    return invoices.get(key);
+  };
+  return [...plans.values()].map(({card,name,count,firstMonth,rows})=>{
+    const known = [...rows.keys()].sort((a,b)=>a-b);
+    const open = known.find(number=>!paidInvoice(card,addMonth(firstMonth,number-1)));
+    const paid = open ? open-1 : known.at(-1), latest = rows.get(known.at(-1));
+    const value = number => (rows.get(number) || latest).amount;
+    const sum = (from,to) => {let total=0;for(let number=from;number<=to;number++)total+=value(number);return total;};
+    return {id:latest.id,transactionId:latest.id,cardId:card.id,name,accountId:latest.accountId,categoryId:latest.categoryId,
+      amount:value(Math.min(paid+1,count)),count,paid,totalAmount:sum(1,count),paidAmount:sum(1,paid),
+      nextMonth:addMonth(firstMonth,Math.min(paid,count-1)),hidden:false,imported:true};
   });
 }
 export function assertPurchaseEditable(state, id) {

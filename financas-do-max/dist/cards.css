@@ -25,6 +25,20 @@
 .card-minor-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .cards-add { margin-top: var(--sp-4); }
 
+.invoice-status.is-partial, .home-row small.partial { color: var(--amber, #f0c274); }
+html[data-surface="light"] .invoice-status.is-partial, html[data-surface="light"] .home-row small.partial { color: #8a5300; }
+.invoice-partial { display: grid; gap: var(--sp-2); width: 100%; margin: var(--sp-1) 0; }
+.invoice-partial > div:last-child { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
+.invoice-partial span { color: var(--muted); }
+.invoice-partial strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.bank-note, .invoice-warning { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0; padding: var(--sp-3); border-radius: var(--r-md); background: var(--panel-hi); color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; text-align: left; }
+.bank-note { align-items: center; flex-wrap: wrap; }
+.bank-note > div { flex: 1 1 180px; min-width: 0; }
+.bank-note strong { display: block; color: var(--text); font-weight: 500; }
+.bank-note > svg, .invoice-warning > svg { flex-shrink: 0; color: var(--green); }
+.bank-note.is-alert > svg, .invoice-warning > svg { color: var(--red); }
+.modal .bank-note, .modal .invoice-warning { margin-bottom: var(--sp-3); }
+
 /* Janela da fatura */
 .invoice-month { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-4); }
 .invoice-month > span { display: flex; align-items: center; gap: var(--sp-3); }

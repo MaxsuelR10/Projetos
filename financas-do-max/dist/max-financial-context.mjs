@@ -1,6 +1,6 @@
 import {isPurchaseQuestion} from './purchase-budget.mjs';
-import {financialReport,accountBalance,pendingExpenses,shiftMonth,findDuplicates,installmentSummary,assistantReply,currency} from './domain.mjs';
-import {creditInstallmentPlans,validMonth} from './billing.mjs';
+import {financialReport,accountBalance,pendingExpenses,shiftMonth,findDuplicates,installmentSummary,assistantReply,currency,localDate} from './domain.mjs';
+import {creditInstallmentPlans,importedInstallmentPlans,validMonth} from './billing.mjs';
 
 // Shared calculations: the model receives computed facts, never a raw bank statement.
 export function maxFinancialContext(state,month){
@@ -8,7 +8,7 @@ export function maxFinancialContext(state,month){
   const cash=financialReport(state,month,{basis:'cash'});
   const consumption=financialReport(state,month,{basis:'consumption'});
   const previous=financialReport(state,shiftMonth(month,-1),{basis:'consumption'});
-  const plans=installmentSummary([...state.installments,...creditInstallmentPlans(state)]);
+  const plans=installmentSummary([...state.installments,...creditInstallmentPlans(state),...importedInstallmentPlans(state,localDate())]);
   const subscriptions=state.subscriptions.filter(x=>x.active);
   const monthlySubscriptions=subscriptions.reduce((sum,x)=>sum+(x.cycle==='year'?Math.round(x.amount/12):x.amount),0);
   const money=value=>({centavos:value,BRL:currency(value)});

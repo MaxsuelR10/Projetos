@@ -61,7 +61,8 @@ export function createRecurrenceUI(ctx) {
           button('Ver lançamentos', 'recurrence-transactions', 'list', 'btn small', id)});
     };
     const filters = all.some(rule => rule.status !== 'active') ? `<div class="statement-types" role="group" aria-label="Situação">${[['all', 'Todas'], ['active', 'Ativas'], ['paused', 'Pausadas'], ['completed', 'Concluídas']].map(([value, label]) => `<button type="button" class="filter-chip" data-recurrence-filter="${value}" aria-pressed="${value === filter}">${label}</button>`).join('')}</div>` : '';
-    return `${pageHeader('Recorrências', '', (all.length ? button('Nova recorrência', 'recurrence', 'plus', 'btn') : '') + menu)}
+    return `${pageHeader('Recorrências', '', (all.length ? button('Gerar lançamentos', 'generate-recurrences', 'check', 'btn') + button('Nova recorrência', 'recurrence', 'plus', 'btn') : '') + menu)}
+      ${all.length ? ctx.fixedTotals([['Ativas', active.length], ['Pausadas', all.filter(rule => rule.status === 'paused').length], ['Já processadas', all.reduce((sum, rule) => sum + rule.occurrencesGenerated, 0)]]) : ''}
       ${due.length ? `<div class="fixed-due"><span><strong>${due.length === 1 ? '1 conta para lançar' : `${due.length} contas para lançar`}</strong><small>Nada é lançado sem você confirmar.</small></span>${button('Revisar e lançar', 'generate-recurrences', 'check', 'btn primary')}</div>` :
         active.length ? `<p class="fixed-ok">${ctx.icon('check', 18)} Tudo lançado até hoje.${upcoming ? ` A próxima é em ${e(dateLabel(upcoming))}.` : ''}</p>` : ''}
       ${filters}

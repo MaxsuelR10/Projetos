@@ -60,7 +60,7 @@ test('parcelas concluídas ficam fora dos compromissos futuros',()=>{
   assert.deepEqual(installmentSummary([{amount:100,count:10,paid:4},{amount:200,count:4,paid:4}]),{total:1000,paid:400,remaining:600,monthly:100,count:1});
 });
 test('assistente usa os dados efetivos e explica limites ao receber pergunta fora do escopo',()=>{
-  const s=seedState('2026-10-21');assert.match(assistantReply(s,'2026-10','Quanto gastei este mês?'),/transações/);assert.match(assistantReply(s,'2026-10','Quais são minhas assinaturas?'),/3 assinatura/);assert.match(assistantReply(s,'2026-10','Qual é o clima?'),/Não consulto a internet/);
+  const s=seedState('2026-10-21');assert.match(assistantReply(s,'2026-10','Quanto gastei este mês?'),/você gastou/);assert.match(assistantReply(s,'2026-10','Quais são minhas assinaturas?'),/3 assinatura/);assert.match(assistantReply(s,'2026-10','Qual é o clima?'),/Não consulto a internet/);
 });
 test('meses, anos e calendário obedecem à data civil',()=>{
   assert.equal(shiftMonth('2026-12',1),'2027-01');assert.equal(shiftMonth('2026-01',-1),'2025-12');assert.ok(validDate('2024-02-29'));assert.equal(validDate('2026-02-29'),false);assert.equal(dailyTotals([],'2026-02').length,28);
