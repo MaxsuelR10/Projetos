@@ -164,7 +164,7 @@ h3 { font-size: var(--fs-md); }
 }
 
 /* Itens dentro de um grupo do menu */
-.nav-sub { min-height: 34px; padding: 4px var(--sp-3) 4px 46px; font-weight: 400; }
+.nav-sub { min-height: 34px; padding: 4px var(--sp-3) 4px 30px; font-weight: 400; }
 .sidebar-quick { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--border); }
 .sidebar .nav-link { flex-shrink: 0; }
 @media (min-width: 901px) { .sidebar .nav-link:not(.nav-sub) { min-height: 40px; } }

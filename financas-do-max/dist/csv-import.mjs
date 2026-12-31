@@ -129,6 +129,7 @@ export function buildCsvImport(state, records, accountId, selectedIndices, idFac
     ids.add(id);
     return {...row, id, status: 'completed', settledAt: row.date, cardId, hidden: false, source: 'csv'};
   });
+  if(cardId&&state.cards.find(card=>card.id===cardId)?.openFinance)throw new Error('As compras deste cartão já vêm do banco. Importar o CSV criaria repetições.');
   if(cardId){const next=structuredClone(state);for(const transaction of transactions){assertPurchaseAllowed(next,transaction);next.transactions.push(transaction);}}
   return {transactions, summary, duplicateCount: preview.duplicateCount};
 }

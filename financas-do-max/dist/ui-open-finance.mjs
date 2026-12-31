@@ -52,7 +52,7 @@ export function createOpenFinanceUI({request, getState, render, escape, money, s
       ${[[ambiguous,'registros para conferência'],[separated,'movimentações separadas do consumo']].map(([rows,title])=>!rows.length?'':`<details><summary>${rows.length} ${title}</summary>
         ${rows.slice(0,100).map(row=>`<div class="summary-account-row"><span>
           <strong>${escape(row.description || row.source)}</strong><br>${escape(row.source)} · ${escape(row.reason)}</span>
-          <span>${row.currency==='BRL'&&row.amount!=null?money(Math.abs(row.amount)):''}
+          <span>${row.amount==null?'':row.currency==='BRL'?money(Math.abs(row.amount)):escape(`${row.currency} ${(Math.abs(row.amount)/100).toFixed(2).replace('.',',')}`)}
           ${row.choice?`<button type="button" class="btn small" data-open-finance="review" data-review-id="${escape(row.id)}" ${busy?'disabled':''}>Confirmar como ${row.choice==='income'?'receita':'despesa'}</button>`:''}</span></div>`).join('')}
         ${rows.length>100?'<p class="hint">Mostrando os primeiros 100 registros. O backup JSON inclui a lista completa.</p>':''}
       </details>`).join('')}`;

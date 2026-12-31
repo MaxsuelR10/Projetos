@@ -33,6 +33,28 @@ export function purchaseInvoiceMonth(card, date, installmentIndex = 0) {
   const dueNextMonth = card.dueDay <= card.closingDay;
   return addMonth(date.slice(0, 7), Number(onOrAfterClosing) + Number(dueNextMonth) + installmentIndex);
 }
+// Compra lançada à mão em cartão do Open Finance: usa o fechamento real de cada fatura, quando conhecido.
+export function manualInvoiceMonth(state, card, date) {
+  let month = purchaseInvoiceMonth(card, date);
+  if (!card.openFinance) return month;
+  const closings = new Map();
+  for (const {dueDate, closingDate} of [card.openFinance, ...(state.openFinance?.bills || []).filter(bill=>bill.cardId===card.id)])
+    if (dueDate && closingDate) closings.set(dueDate.slice(0,7),closingDate);
+  const previous = closings.get(addMonth(month,-1)), current = closings.get(month);
+  if (previous && date<previous) month = addMonth(month,-1);
+  else if (current && date>=current) month = addMonth(month,1);
+  return month;
+}
+const civilToday = () => new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
+const isManualPurchase = row => row.source !== 'open-finance';
+const manualItem = (state, card, row, month) => {
+  if (!isManualPurchase(row) || !cycleConfigured(card)) return null;
+  const first = manualInvoiceMonth(state,card,row.date), count = row.installmentCount || 1;
+  const index = (Number(month.slice(0,4))-Number(first.slice(0,4)))*12+Number(month.slice(5))-Number(first.slice(5));
+  if (index<0 || index>=count) return null;
+  return {transactionId:row.id,description:row.description,categoryId:row.categoryId,purchaseDate:row.date,index,count,
+    amount:installmentAmount(row.amount,count,index),manual:true};
+};
 export function installmentAmount(total, count, index) {
   if (!Number.isSafeInteger(total) || total <= 0 || !Number.isInteger(count) || count < 1 || count > 600 || count > total || !Number.isInteger(index) || index < 0 || index >= count) throw new Error('Quantidade de parcelas incompatível com o valor da compra.');
   return Math.floor(total / count) + Number(index < total % count);
@@ -46,15 +68,19 @@ function importedInvoice(state, card, month, today) {
   const inMonth = date=>date?.startsWith(month) && (!start || date>=start);
   const bills = (state.openFinance?.bills || []).filter(bill => bill.cardId === card.id && inMonth(bill.dueDate));
   const rows = purchases(state,card.id).filter(row=>inMonth(row.openFinance?.dueDate));
-  const dueDate = bills.map(bill=>bill.dueDate).sort().at(-1) || rows[0]?.openFinance.dueDate || null;
-  const closingDate = bills.find(bill=>bill.dueDate===dueDate)?.closingDate || rows.find(row=>row.openFinance.closingDate)?.openFinance.closingDate || null;
-  const items = rows.map(row=>({
+  const manualDue = cycleConfigured(card) ? card.openFinance.dueDate?.startsWith(month) ? card.openFinance.dueDate : civilDate(month,card.dueDay) : null;
+  const manualItems = manualDue && inMonth(manualDue) ? purchases(state,card.id).map(row=>manualItem(state,card,row,month)).filter(Boolean) : [];
+  const dueDate = bills.map(bill=>bill.dueDate).sort().at(-1) || rows[0]?.openFinance.dueDate || (manualItems.length ? manualDue : null);
+  const closingDate = bills.find(bill=>bill.dueDate===dueDate)?.closingDate || rows.find(row=>row.openFinance.closingDate)?.openFinance.closingDate || (manualItems.length ? invoiceDates(card,month).closingDate : null);
+  // Fatura já fechada: vale o total do banco, e a compra lançada à mão que não veio nele fica separada, sem somar.
+  const now = today || civilToday(), outside = bills.length > 0 && !bills.every(bill=>bill.closingDate>now);
+  const items = [...rows.map(row=>({
     transactionId:row.id,description:row.description,categoryId:row.categoryId,
     purchaseDate:'purchaseDate' in row.openFinance ? row.openFinance.purchaseDate : row.date,
     postedDate:row.openFinance.postedDate,cycleBasis:row.openFinance.cycleBasis,
     index:(row.openFinance.installment || 1)-1,count:row.openFinance.installments || 1,
     amount:row.openFinance.credit ? -row.amount : row.amount,
-  }));
+  })),...(outside ? [] : manualItems)];
   const statementTotal = bills.length ? bills.reduce((sum,bill)=>sum+bill.total,0) : null;
   const transactionTotal = items.reduce((sum,item)=>sum+item.amount,0);
   // Pagamentos informados na fatura ou, na falta deles, o identificado no extrato do banco.
@@ -64,14 +90,16 @@ function importedInvoice(state, card, month, today) {
   const paymentDate = bankPayments.filter(payment=>payment.amount>0).map(payment=>payment.date).filter(Boolean).sort().at(-1) || null;
   const billIds = new Set(bills.map(bill=>bill.id));
   const unlinkedPayments = paidAmount>0 ? [] : (state.openFinance?.unlinkedPayments || []).filter(payment=>payment.billIds.some(id=>billIds.has(id)));
-  const total = statementTotal ?? transactionTotal;
+  const manualTotal = outside ? 0 : manualItems.reduce((sum,item)=>sum+item.amount,0);
+  const total = statementTotal === null ? transactionTotal : statementTotal+manualTotal;
   const remainingAmount = Math.max(0,total-paidAmount);
   const status = total>0 && paidAmount>=total?'paid':
-    !bills.length && !rows.length?'unavailable':
+    !bills.length && !items.length?'unavailable':
     bills.length && remainingAmount>0 && today>dueDate?'overdue':
     paidAmount>0?'partial':bills.length?'closed':closingDate&&today>=closingDate?'awaiting-statement':'open';
   return {cardId:card.id,month,dueDate,closingDate,configured:false,
-    items,total,statementTotal,transactionTotal,paidAmount,paymentDate,remainingAmount,payments:[],bankPayments,unlinkedPayments,status,imported:true};
+    items,total,statementTotal,transactionTotal,paidAmount,paymentDate,remainingAmount,payments:[],bankPayments,unlinkedPayments,status,imported:true,
+    outsideItems:outside ? manualItems : []};
 }
 export function invoiceFor(state, card, month, today) {
   if (!validMonth(month)) throw new Error('Mês da fatura inválido.');
@@ -102,7 +130,8 @@ export function invoiceFor(state, card, month, today) {
 export function invoiceMonths(state, card, beforeMonth) {
   if (card.openFinance) return [...new Set([
     ...(state.openFinance?.bills||[]).filter(bill=>bill.cardId===card.id).map(bill=>bill.dueDate),
-    ...purchases(state,card.id).map(row=>row.openFinance?.dueDate),
+    ...purchases(state,card.id).flatMap(row=>row.openFinance ? [row.openFinance.dueDate] : !cycleConfigured(card) ? [] :
+      Array.from({length:row.installmentCount||1},(_,index)=>civilDate(addMonth(manualInvoiceMonth(state,card,row.date),index),card.dueDay))),
   ].filter(date=>date&&(!state.openFinance?.startDate||date>=state.openFinance.startDate))
     .map(date=>date.slice(0,7)).filter(month=>month<beforeMonth))].sort();
   const months = new Set();
@@ -150,7 +179,7 @@ export function creditInstallmentPlans(state) {
     const paidItems=paidByPurchase.get(transaction.id) || new Map();
     const paidIndexes=new Set([...paidItems].filter(([index, amount])=>amount===installmentAmount(transaction.amount,count,index)).map(([index])=>index));
     let nextIndex=0;while(nextIndex<count&&paidIndexes.has(nextIndex))nextIndex++;
-    return {id:transaction.id,transactionId:transaction.id,cardId:card.id,name:transaction.description,accountId:transaction.accountId,categoryId:transaction.categoryId,amount:installmentAmount(transaction.amount,count,Math.min(nextIndex,count-1))-(paidItems.get(nextIndex)||0),count,paid:paidIndexes.size,totalAmount:transaction.amount,paidAmount:[...paidItems.values()].reduce((sum,amount)=>sum+amount,0),nextMonth:purchaseInvoiceMonth(card,transaction.date,Math.min(nextIndex,count-1)),hidden:false};
+    return {id:transaction.id,transactionId:transaction.id,cardId:card.id,name:transaction.description,accountId:transaction.accountId,categoryId:transaction.categoryId,amount:installmentAmount(transaction.amount,count,Math.min(nextIndex,count-1))-(paidItems.get(nextIndex)||0),count,paid:paidIndexes.size,totalAmount:transaction.amount,paidAmount:[...paidItems.values()].reduce((sum,amount)=>sum+amount,0),nextMonth:addMonth(manualInvoiceMonth(state,card,transaction.date),Math.min(nextIndex,count-1)),hidden:false};
   });
 }
 // No Open Finance cada parcela chega como um lançamento; aqui elas viram uma compra só.
@@ -190,12 +219,21 @@ export function assertPurchaseEditable(state, id) {
   if (hasPaidPurchase(state, id)) throw new Error('Esta compra compõe uma fatura já paga. Seu registro está protegido.');
 }
 export function assertPurchaseAllowed(state, transaction) {
-  if (state.cards.find(card=>card.id===transaction.cardId)?.openFinance) throw new Error('Compras deste cartão são importadas pelo Open Finance.');
   if (!transaction.cardId || transaction.status === 'cancelled') return;
   const card = state.cards.find(c => c.id === transaction.cardId);
   if (!card || card.accountId !== transaction.accountId || transaction.type !== 'expense') throw new Error('A compra precisa usar um cartão da conta selecionada.');
   const count = transaction.installmentCount || 1;
   installmentAmount(transaction.amount, count, 0);
+  if (card.openFinance) {
+    if (!cycleConfigured(card)) throw new Error('Informe o fechamento e o vencimento deste cartão em Cartões, Editar, antes de lançar a compra.');
+    const month = manualInvoiceMonth(state,card,transaction.date), start = state.openFinance?.startDate, now = civilToday();
+    if (start && civilDate(month,card.dueDay)<start) throw new Error('A compra cairia em uma fatura anterior ao período importado do banco.');
+    const saved = state.transactions.find(row=>row.id===transaction.id);
+    const unchanged = saved && saved.status!=='cancelled' && saved.date===transaction.date && saved.cardId===transaction.cardId;
+    if (!unchanged && (state.openFinance?.bills||[]).some(bill=>bill.cardId===card.id&&bill.month===month&&!(bill.closingDate>now)))
+      throw new Error('O banco já fechou a fatura dessa data. Se a compra não veio nela, use a data da próxima fatura.');
+    return;
+  }
   const paidMonths = new Set(activePayments(state).filter(payment => payment.cardId === card.id).map(payment => payment.month));
   for (let i = 0; i < count; i++) {
     const reference = purchaseInvoiceMonth(card, transaction.date, i);

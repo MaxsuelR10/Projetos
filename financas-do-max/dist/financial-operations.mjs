@@ -37,6 +37,26 @@ export function restoreTransaction(state, id) {
   return transaction;
 }
 
+/** Apaga o registro para sempre. Só vale para o que foi criado no app e não sustenta uma fatura paga. */
+export function deleteTransaction(state, id) {
+  const transaction = state.transactions.find(row => row.id === id);
+  if (!transaction) throw new Error('Lançamento não encontrado.');
+  if (transaction.source === 'open-finance') throw new Error('Lançamentos do banco voltariam na próxima atualização. Use “Ocultar dos relatórios”.');
+  if (transaction.invoicePaymentId) throw new Error('Cancele o pagamento pela fatura do cartão.');
+  assertPurchaseEditable(state, id);
+  state.transactions = state.transactions.filter(row => row.id !== id);
+  return transaction;
+}
+
+export function changeCategory(state, id, categoryId) {
+  const transaction = state.transactions.find(row => row.id === id);
+  if (!transaction || transaction.type === 'transfer' || transaction.invoicePaymentId || transaction.openFinance?.movement) throw new Error('Este lançamento não usa categoria.');
+  if (categoryId && !state.categories.some(row => row.id === categoryId)) throw new Error('Escolha uma categoria existente.');
+  transaction.categoryId = categoryId;
+  if (transaction.openFinance) transaction.openFinance.categoryOverride = true;
+  return transaction;
+}
+
 // Classification changes metadata, never duplicates the original cash debit.
 export function markSubscription(state, {transactionId, subscriptionId = '', id, name, cycle, nextDate}) {
   const transaction = state.transactions.find(row => row.id === transactionId);

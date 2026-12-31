@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {normalize, validateState} from './dist/domain.mjs';
 import {suggestInstitution} from './dist/institutions.mjs';
 import {addMonth, cycleConfigured} from './dist/billing.mjs';
-import {releaseOrphans} from './dist/reconciliation.mjs';
+import {autoReconcileCards, releaseOrphans} from './dist/reconciliation.mjs';
 import {linkBankPayments} from './open-finance-payments.mjs';
 import {currentTransactionDate, onOrAfterStart, pluggyCivilDate as civil} from './open-finance-period.mjs';
 import {cardChargeCycle} from './open-finance-card.mjs';
@@ -16,6 +16,13 @@ const cents = value => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   const amount = Math.sign(value) * Math.round((Math.abs(value) + Number.EPSILON) * 100);
   return Number.isSafeInteger(amount) && Math.abs(amount) <= 100_000_000_000 ? amount : null;
+};
+// Compra em outra moeda: vale o valor em reais que o banco informou, com o sinal original.
+// Sem esse valor a linha segue como veio e vai para conferência; o câmbio nunca é estimado.
+const inReais = row => {
+  const value = row.amountInAccountCurrency;
+  if (!row.currencyCode || row.currencyCode === 'BRL' || !cents(value) || !cents(row.amount)) return row;
+  return {...row,amount:Math.sign(row.amount)*Math.abs(value),currencyCode:'BRL',foreign:{currency:label(row.currencyCode,3),amount:Math.abs(cents(row.amount))}};
 };
 const matches = (source, pattern) => pattern.test(normalize(source));
 const isPayment = (row, card, amount) => amount < 0 && (row.operationType === 'PAGAMENTO_FATURA' ||
@@ -209,7 +216,8 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
     account.card.closingDay ??= day(bill.closingDate);
   }
   const cycles = new Map();
-  const inputs = active.flatMap(snapshot => snapshot.transactions).filter(row => {
+  const received = active.flatMap(snapshot => snapshot.transactions).map(inReais);
+  const inputs = received.filter(row => {
     const account=accounts.get(row.accountId);
     if (!account || !row.id) return false;
     const transactionId = idOf('txn',account.item,row.id);
@@ -264,7 +272,8 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
     const date = civil(row.date), signed = cents(row.amount);
     if (!row.id || !date || !signed || row.currencyCode !== 'BRL' || !['DEBIT','CREDIT'].includes(row.type) ||
       (cardId ? (signed > 0) !== (row.type === 'DEBIT') : (signed < 0) !== (row.type === 'DEBIT'))) {
-      review(item,source,'Valor, moeda ou data incompatível.',row);
+      review(item,source,row.currencyCode && row.currencyCode !== 'BRL'
+        ? 'Compra em outra moeda: o banco não informou o valor em reais.' : 'Valor, moeda ou data incompatível.',row);
       continue;
     }
     const original = label(row.descriptionRaw || row.description,240);
@@ -328,9 +337,9 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
         billId,closingDate,month,cycleBasis:basis,movement,credit:Boolean(cardId&&signed<0)||bankRefund,
         purchaseDate:civil(meta.purchaseDate || meta.transactionDateTime) || (meta.installmentNumber>1 ? null : date),
         postedDate:civil(meta.billPostDate),paymentBillId:matchedPayment?.bill.id,
-        installment:meta.installmentNumber||null,installments:meta.totalInstallments||null}});
+        installment:meta.installmentNumber||null,installments:meta.totalInstallments||null,...(row.foreign ? {foreign:row.foreign} : {})}});
   }
-  const evidence = active.flatMap(snapshot=>snapshot.transactions).flatMap(row=>{
+  const evidence = received.flatMap(row=>{
     const account=accounts.get(row.accountId), amount=-cents(row.amount), date=civil(row.date);
     if (!account || !row.id || row.status!=='POSTED' || row.currencyCode!=='BRL' || !(amount>0) || !date || !isPayment(row,account.cardId,-amount)) return [];
     const id=idOf('txn',account.item,row.id);
@@ -345,5 +354,6 @@ export function projectOpenFinance(previous, snapshots, deletions = [], now = ne
   }
   for (const [key, map] of Object.entries(records)) state[key] = [...map.values()];
   releaseOrphans(state);
+  autoReconcileCards(state,new Set(previous.transactions.map(row=>row.id)));
   return validateState(state);
 }
