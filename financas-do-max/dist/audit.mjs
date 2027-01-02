@@ -13,11 +13,12 @@ const FIELDS = {
   investments: ['id', 'name', 'kind', 'amount'],
   recurrences: ['id', 'name', 'type', 'amount', 'accountId', 'categoryId', 'cardId', 'frequency', 'interval', 'startDate', 'endDate', 'occurrencesLimit', 'occurrencesGenerated', 'nextOccurrenceDate', 'status', 'lastGeneratedAt', 'subscriptionId'],
   agents: ['id', 'name', 'description', 'kind', 'frequency', 'active', 'limit', 'categoryId'],
+  goals: ['id', 'name', 'description', 'target', 'deadline'],
   profile: ['name', 'monthlyGoal', 'monthlyBudget', 'salary', 'palette', 'surface', 'customColor'],
 };
-const NUMBERS = new Set(['openingBalance', 'budget', 'amount', 'installmentCount', 'limit', 'closingDay', 'dueDay', 'totalAmount', 'paidAmount', 'count', 'paid', 'interval', 'occurrencesLimit', 'occurrencesGenerated', 'recurrenceOccurrence', 'monthlyGoal', 'monthlyBudget', 'salary']);
+const NUMBERS = new Set(['openingBalance', 'budget', 'amount', 'installmentCount', 'limit', 'closingDay', 'dueDay', 'totalAmount', 'paidAmount', 'count', 'paid', 'interval', 'occurrencesLimit', 'occurrencesGenerated', 'recurrenceOccurrence', 'monthlyGoal', 'monthlyBudget', 'salary', 'target']);
 const BOOLEANS = new Set(['hidden', 'active', 'isSubscription']);
-const NULLABLE = new Set(['endDate', 'occurrencesLimit', 'lastGeneratedAt', 'settledAt']);
+const NULLABLE = new Set(['endDate', 'occurrencesLimit', 'lastGeneratedAt', 'settledAt', 'deadline']);
 const NULLABLE_CARD = new Set(['limit', 'closingDay', 'dueDay']);
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const plain = object => object !== null && typeof object === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(object));

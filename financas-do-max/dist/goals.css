@@ -1,0 +1,51 @@
+/* Metas */
+.goal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: var(--sp-4); }
+.goal-card { display: grid; gap: var(--sp-3); min-width: 0; margin: 0; padding: var(--sp-5); }
+.goal-card.is-done { border-color: var(--green); }
+.goal-card p { margin: 0; }
+.goal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.goal-head > div { min-width: 0; overflow-wrap: anywhere; }
+.goal-head h3 { margin: 0; }
+.goal-percent { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
+.goal-card .progress { margin: 0; }
+.goal-figures { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); color: var(--muted); font-variant-numeric: tabular-nums; }
+.goal-figures strong { color: var(--text); }
+.goal-plan { color: var(--muted); }
+.goal-plan strong { color: var(--text); }
+.goal-message { display: flex; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--panel-hi); }
+.goal-message svg { flex-shrink: 0; margin-top: 2px; color: var(--green); }
+.goal-message.is-alert svg { color: var(--red); }
+.goal-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--sp-2); }
+.goal-edit { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.goal-more { border-top: 1px solid var(--border); }
+.goal-more > summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; cursor: pointer; list-style: none; }
+.goal-more > summary::-webkit-details-marker { display: none; }
+.goal-more[open] > summary > svg { transform: rotate(180deg); }
+.goal-list { margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
+.goal-list li { display: flex; align-items: center; gap: var(--sp-3); min-height: 52px; padding: var(--sp-2) 0; border-top: 1px solid var(--border); }
+.goal-list li > span:not(.category-icon):not(.goal-tools) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.goal-list li > strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.goal-list small { display: block; margin-top: 2px; color: var(--muted); }
+.goal-tools { display: inline-flex; flex-shrink: 0; }
+.home-goals { margin-bottom: var(--sp-4); }
+.goal-line { display: grid; gap: 6px; padding: var(--sp-3) 0; border-top: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.goal-line-top { display: flex; justify-content: space-between; gap: var(--sp-3); overflow-wrap: anywhere; }
+.goal-line .progress { margin: 0; }
+.goal-line small { color: var(--muted); }
+
+/* Situação dos avisos no celular */
+.push-state { display: flex; gap: var(--sp-3); align-items: flex-start; }
+.push-state > svg { flex-shrink: 0; margin-top: 2px; color: var(--muted); }
+.push-state.is-on > svg { color: var(--green); }
+.push-state.is-problem > svg { color: var(--red); }
+.push-state strong { display: block; }
+.push-checks { margin: var(--sp-3) 0; padding: 0; list-style: none; color: var(--muted); }
+.push-checks li { display: flex; gap: var(--sp-2); padding: 2px 0; }
+.push-checks svg { flex-shrink: 0; margin-top: 2px; }
+.push-checks .ok svg { color: var(--green); }
+.push-checks .bad svg { color: var(--red); }
+.push-panel { margin: var(--sp-5) 0 var(--sp-4); }
+.push-invite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-4); padding: var(--sp-4); }
+.push-invite > div { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
+@media (max-width: 680px) { .goal-card { padding: var(--sp-4); } }

@@ -22,6 +22,12 @@ As variáveis privadas são `VAPID_PRIVATE_KEY` e `CRON_SECRET`. `VAPID_PUBLIC_K
 
 `prisma/notifications-additive.sql` cria somente as tabelas auxiliares de inscrições/entregas. Foi aplicada primeiro na branch de teste `br-raspy-hall-acld98xd`, com expiração em 02/11/2026 às 22h UTC. O teste `scripts/test-push-db.mjs` confirmou isolamento, reserva concorrente, retentativa, deduplicação e supressão do alerta de 80% após 100%. Depois, a mesma migração foi aplicada na produção `br-floral-recipe-acwnrwls`, sem alterar documentos financeiros.
 
+## Situação na tela e avisos de metas (janeiro de 2027)
+
+Nenhum aparelho havia concluído a ativação: o botão ficava só em um grupo fechado de Configurações e as falhas apareciam como uma mensagem genérica. Agora o Início convida a ativar, e Avisos e Configurações mostram servidor, navegador, permissão e inscrição, com o motivo exato de cada problema. `/api/notifications/status` informa variáveis ausentes (só o nome), se o par de chaves VAPID combina e quantos aparelhos estão inscritos.
+
+Os avisos de limite usam os mesmos números do Início e de Metas; lançamentos ocultos deixaram de contar. As metas avisam ao passar de 25, 50, 75 e 100% (uma vez por marco) e ao saírem do ritmo (uma vez por mês). O cron atualiza os bancos antes de enviar os avisos.
+
 ## Validação
 
 `npm run check`, `npm run check:server` e os 134 testes automatizados passaram. Os testes incluem as regras, permissão recusada, orientação de instalação no iOS, inscrição/desinscrição, falha de cadastro e isolamento da API.

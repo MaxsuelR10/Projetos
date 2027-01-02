@@ -39,15 +39,15 @@ export function createFinancialOperationsUI(ctx) {
       commit(current=>markSubscription(current,{transactionId:id,subscriptionId:form.get('subscriptionId'),id:uid(),name:form.get('name'),cycle:form.get('cycle'),nextDate:form.get('nextDate')}),'Assinatura identificada sem duplicar o gasto.');closeModal();
     }});
   }
-  const labels={amount:'Valor',openingBalance:'Saldo de abertura',status:'Situação',date:'Data do lançamento',settledAt:'Data de liquidação',name:'Nome',description:'Descrição',accountId:'Conta',toAccountId:'Conta de destino',categoryId:'Categoria',cardId:'Cartão',nextOccurrenceDate:'Próxima ocorrência',occurrencesGenerated:'Ocorrências processadas',frequency:'Frequência',nextDate:'Próxima cobrança',active:'Ativa',budget:'Orçamento',limit:'Limite',recurringTransactionId:'Recorrência',subscriptionId:'Assinatura',isSubscription:'Classificada como assinatura'};
-  const entityLabels={transactions:'Lançamentos',accounts:'Contas',categories:'Categorias',cards:'Cartões',invoicePayments:'Pagamentos de fatura',installments:'Parcelamentos',subscriptions:'Assinaturas',recurrences:'Recorrências',investments:'Investimentos',agents:'Regras locais',profile:'Perfil'};
+  const labels={amount:'Valor',openingBalance:'Saldo de abertura',status:'Situação',date:'Data do lançamento',settledAt:'Data de liquidação',name:'Nome',description:'Descrição',accountId:'Conta',toAccountId:'Conta de destino',categoryId:'Categoria',cardId:'Cartão',nextOccurrenceDate:'Próxima ocorrência',occurrencesGenerated:'Ocorrências processadas',frequency:'Frequência',nextDate:'Próxima cobrança',active:'Ativa',target:'Valor total',deadline:'Prazo',budget:'Orçamento',limit:'Limite',recurringTransactionId:'Recorrência',subscriptionId:'Assinatura',isSubscription:'Classificada como assinatura'};
+  const entityLabels={transactions:'Lançamentos',accounts:'Contas',categories:'Categorias',cards:'Cartões',invoicePayments:'Pagamentos de fatura',installments:'Parcelamentos',subscriptions:'Assinaturas',recurrences:'Recorrências',investments:'Investimentos',goals:'Metas',agents:'Regras locais',profile:'Perfil'};
   function renderActivity(){
     const state=getState(),logs=[...(state.auditLog||[])].reverse(),size=20;historyPage=Math.min(historyPage,Math.max(1,Math.ceil(logs.length/size)));
     const operationLabel={create:'Criado',update:'Alterado',remove:'Removido'};
     const value=(key,item)=>{
       if(item===null||item===undefined)return '—';
       if(typeof item==='boolean')return item?'Sim':'Não';
-      if(['amount','openingBalance','limit','budget','monthlyGoal'].includes(key)&&typeof item==='number')return currency(item);
+      if(['amount','openingBalance','limit','budget','monthlyGoal','target'].includes(key)&&typeof item==='number')return currency(item);
       if(key==='status')return {active:'Ativa',paused:'Pausada',completed:'Concluído',pending:'Pendente',cancelled:'Cancelado'}[item]||String(item);
       if(['frequency','cycle'].includes(key))return {day:'Diária',week:'Semanal',month:'Mensal',year:'Anual'}[item]||String(item);
       if(key==='type')return {income:'Receita',expense:'Despesa',transfer:'Transferência'}[item]||String(item);

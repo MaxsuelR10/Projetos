@@ -16,7 +16,7 @@ self.addEventListener('push',event=>{
   const url=typeof payload.url==='string'&&payload.url.startsWith('/#/')?payload.url:'/#/notifications';
   event.waitUntil(self.registration.showNotification(payload.title||'Finanças do Max',{
     body:payload.body||'Há um aviso financeiro para conferir no aplicativo.',
-    icon:'/finance-icon.png',badge:'/finance-icon.png',tag:payload.tag||'finance-alerts',data:{url}
+    icon:'/finance-icon.png',badge:'/finance-icon.png',tag:payload.tag||'finance-alerts',renotify:true,data:{url}
   }));
 });
 self.addEventListener('notificationclick',event=>{

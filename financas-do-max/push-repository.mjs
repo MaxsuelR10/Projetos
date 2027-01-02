@@ -13,6 +13,10 @@ export function createPushRepository(url, sql=neon(url)) {
     },
     async remove(userId,endpoint) {await sql`DELETE FROM public.financas_max_push_subscriptions WHERE id=${subscriptionId(endpoint)} AND user_id=${userId}`;},
     async subscriptions(userId) {return sql`SELECT id,user_id,subscription FROM public.financas_max_push_subscriptions WHERE user_id=${userId} ORDER BY created_at LIMIT 20`;},
+    async overview(userId) {
+      const [row]=await sql`SELECT count(DISTINCT s.id)::int AS devices, max(d.sent_at) AS last_sent FROM public.financas_max_push_subscriptions s LEFT JOIN public.financas_max_push_deliveries d ON d.subscription_id=s.id WHERE s.user_id=${userId}`;
+      return {devices:row.devices,lastSentAt:row.last_sent};
+    },
     async pendingKeys(id) {return sql`SELECT event_key FROM public.financas_max_push_deliveries WHERE subscription_id=${id} AND sent_at IS NULL AND event_key LIKE 'new-bill:%' ORDER BY claimed_at LIMIT 100`;},
     async users() {return sql`SELECT DISTINCT user_id FROM public.financas_max_push_subscriptions ORDER BY user_id`;},
     async claim(id,key) {

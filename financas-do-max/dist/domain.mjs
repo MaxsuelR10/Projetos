@@ -2,6 +2,7 @@ import {summaryFor} from './summary.mjs';
 import {invoiceFor, creditInstallmentPlans, importedInstallmentPlans, installmentAmount, validMonth, validCivilDate} from './billing.mjs';
 import {validateRecurrences} from './recurrences.mjs';
 import {validateAudit} from './audit.mjs';
+import {validateGoals} from './goals.mjs';
 import {isValidInstitutionId} from './institutions.mjs';
 
 export const STORE_KEY = 'financas-do-max:v1';
@@ -222,6 +223,7 @@ export function validateState(s) {
     }
   }
   validateRecurrences(s);
+  validateGoals(s);
   validateAudit(s);
   return s;
 }

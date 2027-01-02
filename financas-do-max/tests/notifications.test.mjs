@@ -36,8 +36,8 @@ test('faturas: virada do mês e fevereiro, sem notificar fatura vazia',()=>{
   s.cards[0].dueDay=31;s.cards[0].closingDay=20;s.transactions=[bill(s,{cardId:'c',date:'2027-02-10',status:'completed'})];
   assert.match(financialNotifications(s,'2027-02-26')[0].key,/2027-02-28/);
 });
-test('orçamento usa consumo sem duplicar pagamento de fatura; 80%, 100%, ocultos e zero',()=>{
-  const s=fixture();s.profile.monthlyBudget=10000;s.transactions=[bill(s,{status:'completed',hidden:true}),bill(s,{id:'payment',invoicePaymentId:'payment',amount:8000,status:'completed'})];
+test('orçamento usa consumo sem duplicar pagamento de fatura; 80%, 100% e zero',()=>{
+  const s=fixture();s.profile.monthlyBudget=10000;s.transactions=[bill(s,{status:'completed'}),bill(s,{id:'payment',invoicePaymentId:'payment',amount:8000,status:'completed'})];
   assert.equal(financialNotifications(s,'2026-10-31').filter(e=>e.key.startsWith('budget:'))[0].key,'budget:monthly:2026-10:80');
   s.transactions[0].amount=10000;assert.match(financialNotifications(s,'2026-10-31')[0].key,/:100$/);
   s.profile.monthlyBudget=0;assert.equal(financialNotifications(s,'2026-10-31').length,0);

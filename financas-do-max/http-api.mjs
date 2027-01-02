@@ -34,7 +34,10 @@ export function createApi(env=process.env,{auth,storeFactory=createStore,maxAI=c
       if(path==='/api/release'&&req.method==='GET')return send(200,{release:env.VERCEL_DEPLOYMENT_ID||env.VERCEL_URL||null});
       if(path==='/api/notifications/cron'&&req.method==='GET'){
         if(!cronAuthorized(req.headers.authorization,env.CRON_SECRET))return send(401,{error:'Não autorizado.'});
-        const [notifications,finance]=await Promise.allSettled([push.run(),openFinance.reconcile()]);
+        // Primeiro os bancos, para os avisos saírem com os dados do dia; se demorarem, os avisos não esperam mais.
+        const syncing=Promise.allSettled([openFinance.reconcile()]);
+        let timer;await Promise.race([syncing,new Promise(done=>{timer=setTimeout(done,150000);})]);clearTimeout(timer);
+        const [notifications]=await Promise.allSettled([push.run()]),[finance]=await syncing;
         const result=notifications.status==='fulfilled'?notifications.value:{failed:1};
         return send(result.failed||finance.status==='rejected'?503:200,{...result,openFinanceOk:finance.status==='fulfilled'});
       }
@@ -62,7 +65,7 @@ export function createApi(env=process.env,{auth,storeFactory=createStore,maxAI=c
         if(expectedUser===undefined)return send(409,{error:'Atualize o aplicativo.'});
         return send(200,await openFinance.manual(user.id));
       }
-      if(path==='/api/notifications/status'&&req.method==='GET')return send(200,push.status());
+      if(path==='/api/notifications/status'&&req.method==='GET')return send(200,{...push.status(),...await push.overview?.(user.id)});
       if(path==='/api/notifications/subscribe'&&req.method==='POST')return send(200,await push.subscribe(user.id,await body(req)));
       if(path==='/api/notifications/unsubscribe'&&req.method==='POST')return send(200,await push.remove(user.id,(await body(req))?.endpoint));
       if(path==='/api/notifications/test'&&req.method==='POST')return send(200,await push.test(user.id,(await body(req))?.endpoint));

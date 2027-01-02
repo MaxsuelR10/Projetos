@@ -1,5 +1,5 @@
 import {addMonth, invoiceFor} from './billing.mjs';
-import {monthlyRows, totals} from './domain.mjs';
+import {goalEvents, monthGoals} from './goals.mjs';
 
 export function notificationDate(now=new Date()) {
   return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
@@ -24,13 +24,13 @@ export function financialNotifications(state,today=notificationDate(),{previous}
     due(`bill:${t.id}`,t.dueDate||t.date,t.description,'/#/transactions');
     if(previous&&!previous.transactions.some(old=>old.id===t.id))events.push({key:`new-bill:${t.id}`,title:'Nova conta a pagar',message:t.description,url:'/#/transactions'});
   }
-  const rows=monthlyRows(state,month,{hidden:true}).filter(t=>t.date<=today);
-  const budget=(id,label,limit,expense)=>{
-    if(!(limit>0)||expense<limit*.8)return;
-    const level=expense>=limit?100:80;
-    events.push({key:`budget:${id}:${month}:${level}`,title:level===100?'Limite mensal atingido':'Perto do limite mensal',message:`${label}: ${Math.floor(expense/limit*100)}% do orçamento utilizado.`,url:'/#/categories'});
+  // Mesmos números das telas Início e Metas, para o aviso nunca contradizer o que aparece no app.
+  const {spending,categories}=monthGoals(state,today);
+  const budget=(id,label,{level,percent,used=percent},url)=>{
+    if(!level)return;
+    events.push({key:`budget:${id}:${month}:${level}`,title:level===100?'Limite mensal atingido':'Perto do limite mensal',message:`${label}: ${used}% do limite usado.`,url});
   };
-  budget('monthly','Gastos do mês',state.profile.monthlyBudget,totals(rows).expense);
-  for(const c of state.categories)budget(c.id,c.name,c.budget,totals(rows.filter(t=>t.categoryId===c.id)).expense);
-  return events;
+  budget('monthly','Gastos do mês',spending,'/#/goals');
+  for(const c of categories)budget(c.id,c.name,c,'/#/categories');
+  return [...events,...goalEvents(state,today)];
 }
